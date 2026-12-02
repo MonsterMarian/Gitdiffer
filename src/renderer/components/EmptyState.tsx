@@ -18,8 +18,10 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     const files = e.dataTransfer?.files
     if (files && files.length > 0) {
       const first = files[0] as File & { path?: string }
-      if (first.path) {
-        onDropRepoPath(first.path)
+      const resolvedPath =
+        window.gitDiffer.getPathForDroppedFile(first) || first.path || ''
+      if (resolvedPath) {
+        onDropRepoPath(resolvedPath)
       }
     }
   }

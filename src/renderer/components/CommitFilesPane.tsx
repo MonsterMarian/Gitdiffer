@@ -61,6 +61,20 @@ export const CommitFilesPane: React.FC<CommitFilesPaneProps> = ({
     setTimeout(() => setCopiedSha(null), 1500)
   }
 
+  const handleListKeyDown = (e: React.KeyboardEvent) => {
+    if (filteredFiles.length === 0) return
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const idx = selectedFile
+      ? filteredFiles.findIndex((f) => f.path === selectedFile.path)
+      : -1
+    const nextIdx =
+      e.key === 'ArrowDown'
+        ? Math.min(filteredFiles.length - 1, idx + 1)
+        : Math.max(0, idx - 1)
+    onSelectFile(filteredFiles[nextIdx])
+  }
+
   return (
     <div className="commit-files-pane">
       {selectedCommits.length === 0 ? (
@@ -137,7 +151,7 @@ export const CommitFilesPane: React.FC<CommitFilesPaneProps> = ({
         />
       </div>
 
-      <div className="sidebar-scroll-list">
+      <div className="sidebar-scroll-list" tabIndex={0} onKeyDown={handleListKeyDown}>
         {isLoadingFiles ? (
           <div style={{ padding: '14px', color: 'var(--text-secondary-color)' }}>
             Načítám změněné soubory…

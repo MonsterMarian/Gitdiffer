@@ -150,4 +150,17 @@ describe('providerDetector - real git push history & config priority', () => {
     expect(afterBranchPushRemote.pushTarget?.remoteName).toBe('gitlab')
     expect(afterBranchPushRemote.pushTarget?.reason).toBe('branch-push-remote')
   })
+
+  it('handles remote names containing dots from local git config', async () => {
+    const dir = await makeTempDir('gd-dots-')
+    await runGit(dir, ['init', '-b', 'main'])
+    await runGit(dir, ['remote', 'add', 'corp.gitlab', 'https://gitlab.corp.cz/team/sub/project.git'])
+
+    const detected = await detectPushTarget(dir, 'main', { sshAliases: new Map() })
+    expect(detected.remotes).toHaveLength(1)
+    expect(detected.remotes[0].name).toBe('corp.gitlab')
+    expect(detected.remotes[0].provider).toBe('gitlab')
+    expect(detected.remotes[0].slug).toBe('team/sub/project')
+    expect(detected.pushTarget?.remoteName).toBe('corp.gitlab')
+  })
 })

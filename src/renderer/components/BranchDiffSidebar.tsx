@@ -17,6 +17,7 @@ import {
 interface BranchDiffSidebarProps {
   branches: BranchInfo[]
   currentBranch: string | null
+  defaultBaseBranch: string | null
   baseRef: string
   compareRef: string
   diffMode: BranchDiffMode
@@ -42,6 +43,7 @@ function splitFilePath(filePath: string): { name: string; dir: string } {
 export const BranchDiffSidebar: React.FC<BranchDiffSidebarProps> = ({
   branches,
   currentBranch,
+  defaultBaseBranch,
   baseRef,
   compareRef,
   diffMode,
@@ -83,15 +85,23 @@ export const BranchDiffSidebar: React.FC<BranchDiffSidebarProps> = ({
     return branches.some((b) => b.name === compareRef)
   }, [compareRef, currentBranch, branches])
 
+  const currentBranchInfo = useMemo(
+    () => branches.find((b) => b.name === currentBranch) ?? null,
+    [branches, currentBranch],
+  )
+
+  const stripRemotePrefix = (ref: string): string => {
+    if (!activeRemote) return ref
+    const prefix = `${activeRemote.name}/`
+    return ref.startsWith(prefix) ? ref.slice(prefix.length) : ref
+  }
+
   const compareWebUrl = useMemo(() => {
     if (!providerUrls || !baseRef || !compareRef) return null
-    const cleanBase = activeRemote
-      ? baseRef.replace(new RegExp(`^${activeRemote.name}/`), '')
-      : baseRef
-    const cleanCompare = activeRemote
-      ? compareRef.replace(new RegExp(`^${activeRemote.name}/`), '')
-      : compareRef
-    return providerUrls.compareUrl(cleanBase, cleanCompare)
+    return providerUrls.compareUrl(
+      stripRemotePrefix(baseRef),
+      stripRemotePrefix(compareRef),
+    )
   }, [providerUrls, activeRemote, baseRef, compareRef])
 
   const handleListKeyDown = (e: React.KeyboardEvent) => {
@@ -201,6 +211,7 @@ export const BranchDiffSidebar: React.FC<BranchDiffSidebarProps> = ({
             </button>
           </div>
           <span
+            className="mono-nums"
             style={{
               fontSize: '10px',
               color: 'var(--text-secondary-color)',
@@ -212,6 +223,43 @@ export const BranchDiffSidebar: React.FC<BranchDiffSidebarProps> = ({
             {summary?.mergeBaseSha ? `base ${summary.mergeBaseSha.slice(0, 7)}` : ''}
           </span>
         </div>
+
+        {(defaultBaseBranch || currentBranchInfo?.upstream) && (
+          <div className="preset-chips-row">
+            {defaultBaseBranch && currentBranch && defaultBaseBranch !== currentBranch && (
+              <button
+                type="button"
+                className={`preset-chip ${
+                  baseRef === defaultBaseBranch && compareRef === currentBranch
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() => {
+                  onChangeBaseRef(defaultBaseBranch)
+                  onChangeCompareRef(currentBranch)
+                }}
+              >
+                vs {defaultBaseBranch}
+              </button>
+            )}
+            {currentBranchInfo?.upstream && currentBranch && (
+              <button
+                type="button"
+                className={`preset-chip ${
+                  baseRef === currentBranchInfo.upstream && compareRef === currentBranch
+                    ? 'active'
+                    : ''
+                }`}
+                onClick={() => {
+                  onChangeBaseRef(currentBranchInfo.upstream!)
+                  onChangeCompareRef(currentBranch)
+                }}
+              >
+                vs {currentBranchInfo.upstream}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="filter-input-box">

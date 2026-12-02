@@ -35,6 +35,7 @@ let mainWindow: BrowserWindow | null = null
 let store: AppStore
 let activeWatchers: FSWatcher[] = []
 let watchDebounceTimer: NodeJS.Timeout | null = null
+let screenshotFailsafeTimer: NodeJS.Timeout | null = null
 let screenshotTaken = false
 
 function makeRepoId(repoPath: string): string {
@@ -223,6 +224,10 @@ async function captureVerificationScreenshot(): Promise<void> {
     return
   }
   screenshotTaken = true
+  if (screenshotFailsafeTimer) {
+    clearTimeout(screenshotFailsafeTimer)
+    screenshotFailsafeTimer = null
+  }
   await new Promise((r) => setTimeout(r, 350))
   try {
     const image = await mainWindow.webContents.capturePage()
@@ -301,6 +306,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('repo:setActive', async (_event, repoId: string) => {
     const entry = store.setActiveRepo(repoId)
     if (!entry) return null
+    if (!(await isGitRepository(entry.path))) {
+      stopRepoWatchers()
+      return null
+    }
     await watchRepository(entry.path)
     const preferred = store.getPreferredRemote(entry.id)
     const state = await getRepoState(entry.path, preferred)
@@ -325,7 +334,7 @@ function registerIpcHandlers(): void {
     async (_event, repoId: string, remoteName: string | null) => {
       store.setPreferredRemote(repoId, remoteName)
       const entry = store.getRepositories().find((r) => r.id === repoId)
-      if (!entry) return null
+      if (!entry || !(await isGitRepository(entry.path))) return null
       const state = await getRepoState(entry.path, remoteName ?? undefined)
       const activeRemote =
         state.remotes.find((r) => r.name === state.activeRemoteName) ?? state.pushTarget?.remote
@@ -343,6 +352,10 @@ function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('repo:getState', async (_event, repoPath: string, repoId?: string) => {
+    if (!(await isGitRepository(repoPath))) {
+      stopRepoWatchers()
+      return null
+    }
     const preferred = repoId ? store.getPreferredRemote(repoId) : undefined
     const state = await getRepoState(repoPath, preferred)
     if (repoId) {
@@ -450,7 +463,11 @@ function registerIpcHandlers(): void {
   )
 
   ipcMain.handle('prefs:update', async (_event, partial: Partial<AppPreferences>) => {
-    return store.updatePreferences(partial)
+    const next = store.updatePreferences(partial)
+    if (mainWindow && !mainWindow.isDestroyed() && partial.theme) {
+      mainWindow.setBackgroundColor(next.theme === 'dark' ? '#09090b' : '#faf9f5')
+    }
+    return next
   })
 
   ipcMain.handle('shell:openExternal', async (_event, rawUrl: string) => {
@@ -486,7 +503,7 @@ function createMainWindow(): void {
     minHeight: 660,
     show: false,
     title: 'GitDiffer',
-    backgroundColor: prefs.theme === 'dark' ? '#24292e' : '#ffffff',
+    backgroundColor: prefs.theme === 'dark' ? '#09090b' : '#faf9f5',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -513,7 +530,7 @@ function createMainWindow(): void {
 
   if (isScreenshotMode) {
     // Failsafe timeout in case renderer never emits readyForScreenshot
-    setTimeout(() => {
+    screenshotFailsafeTimer = setTimeout(() => {
       void captureVerificationScreenshot()
     }, 6000)
   }

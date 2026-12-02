@@ -349,11 +349,12 @@ async function readFetchHeadTarget(
       const byName = remotes.find((r) => r.name === sourceStr)
       if (byName) return { remoteName: byName.name, branchName }
 
-      const normalizedSource = sourceStr.replace(/\.git$/, '')
+      const normalizeUrlForCompare = (u: string) => u.replace(/\/+$/, '').replace(/\.git$/, '')
+      const normalizedSource = normalizeUrlForCompare(sourceStr)
       const byUrl = remotes.find(
         (r) =>
-          r.fetchUrl.replace(/\.git$/, '') === normalizedSource ||
-          r.pushUrl.replace(/\.git$/, '') === normalizedSource,
+          normalizeUrlForCompare(r.fetchUrl) === normalizedSource ||
+          normalizeUrlForCompare(r.pushUrl) === normalizedSource,
       )
       if (byUrl) return { remoteName: byUrl.name, branchName }
     }
@@ -363,7 +364,7 @@ async function readFetchHeadTarget(
   return null
 }
 
-function parseLocalConfigLines(stdout: string): {
+function parseGitConfigMaps(localStdout: string, allStdout: string): {
   remoteFetch: Map<string, string>
   remotePush: Map<string, string>
   pushInsteadOf: Map<string, string>
@@ -380,7 +381,34 @@ function parseLocalConfigLines(stdout: string): {
   const branchRemote = new Map<string, string>()
   let remotePushDefault: string | null = null
 
-  for (const rawLine of stdout.split(/\r?\n/)) {
+  // Local repo config owns remotes and branch tracking/pushRemote
+  for (const rawLine of localStdout.split(/\r?\n/)) {
+    if (!rawLine) continue
+    const eqIdx = rawLine.indexOf('=')
+    if (eqIdx === -1) continue
+    const key = rawLine.slice(0, eqIdx)
+    const val = rawLine.slice(eqIdx + 1)
+
+    const remoteUrlMatch = key.match(/^remote\.(.+)\.(url|pushurl)$/)
+    if (remoteUrlMatch) {
+      const name = remoteUrlMatch[1]
+      const field = remoteUrlMatch[2]
+      if (field === 'url') remoteFetch.set(name, val.trim())
+      else remotePush.set(name, val.trim())
+      continue
+    }
+
+    const branchMatch = key.match(/^branch\.(.+)\.(pushremote|remote)$/)
+    if (branchMatch) {
+      const branchName = branchMatch[1]
+      const field = branchMatch[2]
+      if (field === 'pushremote') branchPushRemote.set(branchName, val.trim())
+      else branchRemote.set(branchName, val.trim())
+    }
+  }
+
+  // Global/system/local config can define remote.pushDefault and url.*.insteadOf
+  for (const rawLine of allStdout.split(/\r?\n/)) {
     if (!rawLine) continue
     const eqIdx = rawLine.indexOf('=')
     if (eqIdx === -1) continue
@@ -392,30 +420,12 @@ function parseLocalConfigLines(stdout: string): {
       continue
     }
 
-    const remoteUrlMatch = key.match(/^remote\.(.+)\.(url|pushurl)$/)
-    if (remoteUrlMatch) {
-      const name = remoteUrlMatch[1]
-      const field = remoteUrlMatch[2]
-      if (field === 'url') remoteFetch.set(name, val.trim())
-      else remotePush.set(name, val.trim())
-      continue
-    }
-
     const urlRewriteMatch = key.match(/^url\.(.+)\.(pushinsteadof|insteadof)$/)
     if (urlRewriteMatch) {
       const base = urlRewriteMatch[1]
       const field = urlRewriteMatch[2]
       if (field === 'pushinsteadof') pushInsteadOf.set(val.trim(), base)
       else insteadOf.set(val.trim(), base)
-      continue
-    }
-
-    const branchMatch = key.match(/^branch\.(.+)\.(pushremote|remote)$/)
-    if (branchMatch) {
-      const branchName = branchMatch[1]
-      const field = branchMatch[2]
-      if (field === 'pushremote') branchPushRemote.set(branchName, val.trim())
-      else branchRemote.set(branchName, val.trim())
     }
   }
 
@@ -444,14 +454,15 @@ export async function detectPushTarget(
       ? { gitDir: options.gitDir, gitCommonDir: options.gitCommonDir }
       : await resolveGitDirs(repoPath)
 
-  const [configRes, sshAliases, markers, pushHistory] = await Promise.all([
+  const [localConfigRes, allConfigRes, sshAliases, markers, pushHistory] = await Promise.all([
+    runGit(repoPath, ['config', '--list', '--local']),
     runGit(repoPath, ['config', '--list']),
     options?.sshAliases ? Promise.resolve(options.sshAliases) : readUserSshConfigHosts(),
     detectRepoMarkers(repoPath),
     readPushHistoryFromReflogs(dirs.gitCommonDir),
   ])
 
-  const parsedCfg = parseLocalConfigLines(configRes.stdout)
+  const parsedCfg = parseGitConfigMaps(localConfigRes.stdout, allConfigRes.stdout)
   const remoteNames = new Set<string>([
     ...parsedCfg.remoteFetch.keys(),
     ...parsedCfg.remotePush.keys(),

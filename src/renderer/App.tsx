@@ -83,8 +83,21 @@ export const App: React.FC = () => {
   }, [preferences.theme])
 
   const loadRepoData = useCallback(
-    async (repo: RepositoryEntry) => {
+    async (repo: RepositoryEntry, opts?: { preserveRefs?: boolean }) => {
       const state = await window.gitDiffer.getRepoState(repo.path, repo.id)
+      if (!state) {
+        setRepoState(null)
+        setBanner({
+          kind: 'error',
+          text: `Repozitář na cestě "${repo.path}" již není dostupný nebo není platným git repozitářem.`,
+        })
+        if (screenshotModeRef.current && !screenshotNotifiedRef.current) {
+          screenshotNotifiedRef.current = true
+          void window.gitDiffer.notifyReadyForScreenshot()
+        }
+        return
+      }
+
       setRepoState(state)
 
       // Update repository cache in state list
@@ -104,14 +117,19 @@ export const App: React.FC = () => {
         ),
       )
 
-      // Initialize default Base/Compare refs for Branch Diff
       const current = state.currentBranch ?? state.branches[0]?.name ?? ''
       const defaultBase =
         state.defaultBaseBranch && state.defaultBaseBranch !== current
           ? state.defaultBaseBranch
           : state.branches.find((b) => b.name !== current)?.name ?? current
-      setBaseRef(defaultBase)
-      setCompareRef(current)
+
+      const branchSet = new Set(state.branches.map((b) => b.name))
+      setBaseRef((prev) =>
+        opts?.preserveRefs && prev && branchSet.has(prev) ? prev : defaultBase,
+      )
+      setCompareRef((prev) =>
+        opts?.preserveRefs && prev && branchSet.has(prev) ? prev : current,
+      )
     },
     [],
   )
@@ -179,6 +197,15 @@ export const App: React.FC = () => {
           }
           return summary.files[0] ?? null
         })
+        if (
+          summary.files.length === 0 &&
+          activeTab === 'branch-diff' &&
+          screenshotModeRef.current &&
+          !screenshotNotifiedRef.current
+        ) {
+          screenshotNotifiedRef.current = true
+          void window.gitDiffer.notifyReadyForScreenshot()
+        }
       } finally {
         if (!cancelled) setIsLoadingBranchDiff(false)
       }
@@ -438,7 +465,7 @@ export const App: React.FC = () => {
         kind: 'info',
         text: `Přepnuto na větev ${res.newBranch}.`,
       })
-      await loadRepoData(activeRepo)
+      await loadRepoData(activeRepo, { preserveRefs: false })
     },
     [activeRepo, loadRepoData],
   )
@@ -460,7 +487,7 @@ export const App: React.FC = () => {
           kind: 'info',
           text: `Fetch z ${res.remoteName} dokončen.`,
         })
-        await loadRepoData(activeRepo)
+        await loadRepoData(activeRepo, { preserveRefs: true })
       } finally {
         setIsFetching(false)
       }
@@ -482,7 +509,7 @@ export const App: React.FC = () => {
 
   const handleRefresh = useCallback(async () => {
     if (!activeRepo) return
-    await loadRepoData(activeRepo)
+    await loadRepoData(activeRepo, { preserveRefs: true })
   }, [activeRepo, loadRepoData])
 
   const updatePref = useCallback(async (partial: Partial<AppPreferences>) => {
@@ -490,40 +517,7 @@ export const App: React.FC = () => {
     setPreferences(next)
   }, [])
 
-  // Subscribe to external .git file changes & native menu commands
-  useEffect(() => {
-    const unsubWatch = window.gitDiffer.onExternalRepoChange(() => {
-      if (activeRepo) {
-        void loadRepoData(activeRepo)
-      }
-    })
-    const unsubMenu = window.gitDiffer.onMenuCommand((cmd) => {
-      if (cmd.type === 'add-repo') void handleAddRepo()
-      else if (cmd.type === 'switch-tab') setActiveTab(cmd.tab)
-      else if (cmd.type === 'toggle-diff-mode') {
-        void updatePref({
-          diffMode: preferences.diffMode === 'unified' ? 'split' : 'unified',
-        })
-      } else if (cmd.type === 'toggle-whitespace') {
-        void updatePref({ hideWhitespace: !preferences.hideWhitespace })
-      } else if (cmd.type === 'toggle-theme') {
-        void updatePref({
-          theme: preferences.theme === 'dark' ? 'light' : 'dark',
-        })
-      } else if (cmd.type === 'fetch-remote') {
-        void handleFetchRemote(activeRemote?.name)
-      } else if (cmd.type === 'refresh-repo') {
-        void handleRefresh()
-      } else if (cmd.type === 'open-on-provider') {
-        const urls = buildProviderUrls(activeRemote)
-        if (urls) void window.gitDiffer.openExternalUrl(urls.repoUrl)
-      }
-    })
-    return () => {
-      unsubWatch()
-      unsubMenu()
-    }
-  }, [
+  const menuHandlersRef = useRef({
     activeRepo,
     activeRemote,
     preferences,
@@ -532,7 +526,54 @@ export const App: React.FC = () => {
     handleFetchRemote,
     handleRefresh,
     updatePref,
-  ])
+  })
+  menuHandlersRef.current = {
+    activeRepo,
+    activeRemote,
+    preferences,
+    loadRepoData,
+    handleAddRepo,
+    handleFetchRemote,
+    handleRefresh,
+    updatePref,
+  }
+
+  // Subscribe once to external .git file changes & native menu commands
+  useEffect(() => {
+    const unsubWatch = window.gitDiffer.onExternalRepoChange(() => {
+      const cur = menuHandlersRef.current
+      if (cur.activeRepo) {
+        void cur.loadRepoData(cur.activeRepo, { preserveRefs: true })
+      }
+    })
+    const unsubMenu = window.gitDiffer.onMenuCommand((cmd) => {
+      const cur = menuHandlersRef.current
+      if (cmd.type === 'add-repo') void cur.handleAddRepo()
+      else if (cmd.type === 'switch-tab') setActiveTab(cmd.tab)
+      else if (cmd.type === 'toggle-diff-mode') {
+        void cur.updatePref({
+          diffMode: cur.preferences.diffMode === 'unified' ? 'split' : 'unified',
+        })
+      } else if (cmd.type === 'toggle-whitespace') {
+        void cur.updatePref({ hideWhitespace: !cur.preferences.hideWhitespace })
+      } else if (cmd.type === 'toggle-theme') {
+        void cur.updatePref({
+          theme: cur.preferences.theme === 'dark' ? 'light' : 'dark',
+        })
+      } else if (cmd.type === 'fetch-remote') {
+        void cur.handleFetchRemote(cur.activeRemote?.name)
+      } else if (cmd.type === 'refresh-repo') {
+        void cur.handleRefresh()
+      } else if (cmd.type === 'open-on-provider') {
+        const urls = buildProviderUrls(cur.activeRemote)
+        if (urls) void window.gitDiffer.openExternalUrl(urls.repoUrl)
+      }
+    })
+    return () => {
+      unsubWatch()
+      unsubMenu()
+    }
+  }, [])
 
   // Sidebar resize drag
   const handleResizeMouseDown = (e: React.MouseEvent) => {
@@ -568,7 +609,11 @@ export const App: React.FC = () => {
         skip: commits.length,
         search: commitSearch,
       })
-      setCommits((prev) => [...prev, ...more])
+      setCommits((prev) => {
+        const seen = new Set(prev.map((c) => c.sha))
+        const unique = more.filter((c) => !seen.has(c.sha))
+        return [...prev, ...unique]
+      })
       setHasMoreCommits(more.length === 60)
     } finally {
       setIsLoadingCommits(false)
@@ -657,6 +702,7 @@ export const App: React.FC = () => {
               <BranchDiffSidebar
                 branches={repoState.branches}
                 currentBranch={repoState.currentBranch}
+                defaultBaseBranch={repoState.defaultBaseBranch}
                 baseRef={baseRef}
                 compareRef={compareRef}
                 diffMode={branchDiffMode}
@@ -726,6 +772,7 @@ export const App: React.FC = () => {
             onToggleWhitespace={() =>
               void updatePref({ hideWhitespace: !preferences.hideWhitespace })
             }
+            onCopyPath={(filePath) => void window.gitDiffer.copyText(filePath)}
           />
         </div>
       )}

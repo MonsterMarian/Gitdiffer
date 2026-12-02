@@ -202,6 +202,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                           setOpenDropdown(null)
                           onSelectRepo(repo.id)
                         }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            setOpenDropdown(null)
+                            onSelectRepo(repo.id)
+                          }
+                        }}
                         role="button"
                         tabIndex={0}
                       >
@@ -431,11 +438,25 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     : 'No remote'}
                 </span>
                 <span className="toolbar-description">
-                  {activeRemote
-                    ? `${providerDisplayName(activeProvider)}${
-                        activeSlug ? ` · ${activeSlug}` : ''
-                      }`
-                    : 'Local repository only'}
+                  {activeRemote ? (
+                    <>
+                      <span
+                        className={`live-dot ${
+                          activeProvider === 'gitlab'
+                            ? 'live-dot--gitlab'
+                            : activeProvider === 'github'
+                              ? 'live-dot--github'
+                              : ''
+                        }`}
+                      />
+                      <span>
+                        {providerDisplayName(activeProvider)}
+                        {activeSlug ? ` · ${activeSlug}` : ''}
+                      </span>
+                    </>
+                  ) : (
+                    'Local repository only'
+                  )}
                 </span>
               </span>
             </button>

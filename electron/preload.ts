@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   AppPreferences,
   BranchDiffMode,
@@ -49,7 +49,8 @@ export interface GitDifferApi {
   }>
   setActiveRepository: (repoId: string) => Promise<RepoState | null>
   setPreferredRemote: (repoId: string, remoteName: string | null) => Promise<RepoState | null>
-  getRepoState: (repoPath: string, repoId?: string) => Promise<RepoState>
+  getRepoState: (repoPath: string, repoId?: string) => Promise<RepoState | null>
+  getPathForDroppedFile: (file: File) => string
   switchBranch: (
     repoPath: string,
     branch: { name: string; isRemote: boolean; remoteName?: string; shortName: string },
@@ -101,6 +102,13 @@ const api: GitDifferApi = {
   setPreferredRemote: (repoId, remoteName) =>
     ipcRenderer.invoke('repo:setPreferredRemote', repoId, remoteName),
   getRepoState: (repoPath, repoId) => ipcRenderer.invoke('repo:getState', repoPath, repoId),
+  getPathForDroppedFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || ''
+    } catch {
+      return ''
+    }
+  },
   switchBranch: (repoPath, branch) => ipcRenderer.invoke('repo:switchBranch', repoPath, branch),
   fetchRemote: (repoPath, remoteName) => ipcRenderer.invoke('repo:fetch', repoPath, remoteName),
   getCommits: (repoPath, opts) => ipcRenderer.invoke('git:getCommits', repoPath, opts),

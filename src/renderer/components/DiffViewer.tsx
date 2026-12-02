@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ChangedFile,
   DiffLine,
@@ -6,6 +6,7 @@ import {
   IntralineSpan,
   ParsedFileDiff,
 } from '../../core/types'
+import { CheckIcon, CopyIcon } from './Icons'
 
 interface DiffViewerProps {
   selectedFile: ChangedFile | null
@@ -15,6 +16,7 @@ interface DiffViewerProps {
   isLoading: boolean
   onChangeDiffMode: (mode: DiffViewMode) => void
   onToggleWhitespace: () => void
+  onCopyPath: (filePath: string) => void
 }
 
 function renderLineWithIntraline(
@@ -62,12 +64,6 @@ function renderSplitHalf(
     )
   }
 
-  const rowClass =
-    line.type === 'add'
-      ? 'diff-row-add'
-      : line.type === 'delete'
-        ? 'diff-row-delete'
-        : ''
   const lineNumber = side === 'left' ? line.oldLineNumber : line.newLineNumber
   const prefix = line.type === 'add' ? '+' : line.type === 'delete' ? '-' : ' '
   const highlightCls =
@@ -76,7 +72,7 @@ function renderSplitHalf(
   return (
     <>
       <td
-        className={`diff-line-num ${rowClass ? '' : ''}`}
+        className="diff-line-num"
         style={
           line.type === 'add'
             ? {
@@ -136,7 +132,22 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   isLoading,
   onChangeDiffMode,
   onToggleWhitespace,
+  onCopyPath,
 }) => {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [copiedPath, setCopiedPath] = useState(false)
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 })
+  }, [selectedFile?.path, diffMode])
+
+  const handleCopyPath = () => {
+    if (!selectedFile) return
+    onCopyPath(selectedFile.path)
+    setCopiedPath(true)
+    setTimeout(() => setCopiedPath(false), 1400)
+  }
+
   if (!selectedFile) {
     return (
       <div className="diff-container">
@@ -150,21 +161,30 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
   return (
     <div className="diff-container">
-      {/* Sticky hlavička souboru přesně jako v GitHub Desktopu */}
+      {/* Sticky hlavička souboru */}
       <div className="header">
         <div className="diff-header-path" title={selectedFile.path}>
           <span className={`file-status-icon file-status-${selectedFile.status}`}>
             {selectedFile.status}
           </span>
-          <span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {selectedFile.oldPath && selectedFile.oldPath !== selectedFile.path
               ? `${selectedFile.oldPath} → ${selectedFile.path}`
               : selectedFile.path}
           </span>
+          <button
+            type="button"
+            className="icon-copy-btn"
+            onClick={handleCopyPath}
+            title="Zkopírovat cestu souboru"
+          >
+            {copiedPath ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+          </button>
           {parsedDiff && !parsedDiff.isBinary && !parsedDiff.isTooLarge && (
             <span
+              className="mono-nums"
               style={{
-                marginLeft: '6px',
+                marginLeft: '4px',
                 fontSize: '11px',
                 fontWeight: 500,
                 display: 'inline-flex',
@@ -206,7 +226,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         </div>
       </div>
 
-      <div className="diff-scroll-body">
+      <div className="diff-scroll-body" ref={scrollRef}>
         {isLoading ? (
           <div className="empty-state-panel">Načítám diff…</div>
         ) : !parsedDiff ? (

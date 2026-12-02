@@ -61,6 +61,22 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
     onSelectCommits([commit.sha])
   }
 
+  const handleListKeyDown = (e: React.KeyboardEvent) => {
+    if (commits.length === 0) return
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const currentIdx =
+      selectedShas.length > 0
+        ? commits.findIndex((c) => c.sha === selectedShas[0])
+        : -1
+    const nextIdx =
+      e.key === 'ArrowDown'
+        ? Math.min(commits.length - 1, currentIdx + 1)
+        : Math.max(0, currentIdx - 1)
+    lastClickedIdxRef.current = nextIdx
+    onSelectCommits([commits[nextIdx].sha])
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
       <div className="filter-input-box">
@@ -73,7 +89,7 @@ export const HistorySidebar: React.FC<HistorySidebarProps> = ({
         />
       </div>
 
-      <div className="sidebar-scroll-list">
+      <div className="sidebar-scroll-list" tabIndex={0} onKeyDown={handleListKeyDown}>
         {commits.length === 0 && !isLoading ? (
           <div style={{ padding: '18px 12px', color: 'var(--text-secondary-color)', textAlign: 'center' }}>
             Nebyly nalezeny žádné commity.

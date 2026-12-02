@@ -284,7 +284,11 @@ export async function fetchRemote(
   repoPath: string,
   remoteName?: string,
 ): Promise<FetchResult> {
-  const target = remoteName || 'origin'
+  let target = remoteName
+  if (!target) {
+    const detected = await detectPushTarget(repoPath, null)
+    target = detected.pushTarget?.remoteName ?? detected.remotes[0]?.name ?? 'origin'
+  }
   const res = await runGit(repoPath, ['fetch', target, '--prune'])
   if (res.exitCode === 0) {
     return {
@@ -406,39 +410,57 @@ function parseNameStatusAndNumstat(
   nameStatusOut: string,
   numstatOut: string,
 ): ChangedFile[] {
-  const statsByPath = new Map<
+  const statsByKey = new Map<
     string,
     { additions: number | null; deletions: number | null; isBinary: boolean }
   >()
 
-  // Use -z? Or standard tab-separated lines
-  for (const line of numstatOut.split(/\r?\n/)) {
-    if (!line.trim()) continue
-    const parts = line.split('\t')
-    if (parts.length < 3) continue
-    const [addRaw, delRaw, ...pathParts] = parts
-    const filePath = pathParts[pathParts.length - 1]
+  const numTokens = numstatOut.split('\0')
+  let nIdx = 0
+  while (nIdx < numTokens.length) {
+    const tok = numTokens[nIdx++]
+    if (!tok) continue
+    const firstTab = tok.indexOf('\t')
+    const secondTab = firstTab >= 0 ? tok.indexOf('\t', firstTab + 1) : -1
+    if (firstTab < 0 || secondTab < 0) continue
+
+    const addRaw = tok.slice(0, firstTab)
+    const delRaw = tok.slice(firstTab + 1, secondTab)
+    const inlinePath = tok.slice(secondTab + 1)
     const isBinary = addRaw === '-' || delRaw === '-'
-    statsByPath.set(filePath, {
+    const stat = {
       additions: isBinary ? null : Number.parseInt(addRaw, 10) || 0,
       deletions: isBinary ? null : Number.parseInt(delRaw, 10) || 0,
       isBinary,
-    })
+    }
+
+    if (inlinePath === '') {
+      // Rename/copy entry in `-z` numstat: `<add>\t<del>\t\0<oldPath>\0<newPath>\0`
+      const oldPath = numTokens[nIdx++] ?? ''
+      const newPath = numTokens[nIdx++] ?? ''
+      if (newPath) {
+        statsByKey.set(`${oldPath}\0${newPath}`, stat)
+        if (!statsByKey.has(newPath)) {
+          statsByKey.set(newPath, stat)
+        }
+      }
+    } else {
+      statsByKey.set(inlinePath, stat)
+    }
   }
 
   const files: ChangedFile[] = []
-  for (const line of nameStatusOut.split(/\r?\n/)) {
-    if (!line.trim()) continue
-    const parts = line.split('\t')
-    if (parts.length < 2) continue
-    const status = normalizeStatusCode(parts[0])
-    if ((status === 'R' || status === 'C') && parts.length >= 3) {
-      const oldPath = parts[1]
-      const newPath = parts[2]
-      const stat =
-        statsByPath.get(newPath) ??
-        statsByPath.get(`${oldPath} => ${newPath}`) ??
-        findRenameStat(statsByPath, newPath)
+  const nsTokens = nameStatusOut.split('\0')
+  let sIdx = 0
+  while (sIdx < nsTokens.length) {
+    const code = nsTokens[sIdx++]
+    if (!code) continue
+    const status = normalizeStatusCode(code)
+    if (status === 'R' || status === 'C') {
+      const oldPath = nsTokens[sIdx++] ?? ''
+      const newPath = nsTokens[sIdx++] ?? ''
+      if (!newPath) continue
+      const stat = statsByKey.get(`${oldPath}\0${newPath}`) ?? statsByKey.get(newPath)
       files.push({
         path: newPath,
         oldPath,
@@ -448,8 +470,9 @@ function parseNameStatusAndNumstat(
         isBinary: stat?.isBinary ?? false,
       })
     } else {
-      const filePath = parts[1]
-      const stat = statsByPath.get(filePath)
+      const filePath = nsTokens[sIdx++] ?? ''
+      if (!filePath) continue
+      const stat = statsByKey.get(filePath)
       files.push({
         path: filePath,
         status,
@@ -461,21 +484,6 @@ function parseNameStatusAndNumstat(
   }
 
   return files
-}
-
-function findRenameStat(
-  statsByPath: Map<
-    string,
-    { additions: number | null; deletions: number | null; isBinary: boolean }
-  >,
-  newPath: string,
-): { additions: number | null; deletions: number | null; isBinary: boolean } | undefined {
-  for (const [key, val] of statsByPath.entries()) {
-    if (key.endsWith(`=> ${newPath}`) || key.includes(path.posix.basename(newPath))) {
-      return val
-    }
-  }
-  return undefined
 }
 
 async function resolveCommitRangeBaseAndHead(
@@ -525,8 +533,8 @@ export async function getCommitFiles(
   const { baseRef, headRef } = await resolveCommitRangeBaseAndHead(repoPath, shas)
 
   const [nsRes, numRes] = await Promise.all([
-    runGit(repoPath, ['diff', '--name-status', '-M', baseRef, headRef]),
-    runGit(repoPath, ['diff', '--numstat', '-M', baseRef, headRef]),
+    runGit(repoPath, ['diff', '--name-status', '-M', '-z', baseRef, headRef]),
+    runGit(repoPath, ['diff', '--numstat', '-M', '-z', baseRef, headRef]),
   ])
 
   if (nsRes.exitCode !== 0) return []
@@ -564,11 +572,24 @@ export async function getBranchDiffSummary(
   compareRef: string,
   mode: BranchDiffMode = 'three-dot',
 ): Promise<BranchDiffSummary> {
+  if (!baseRef || !compareRef || baseRef === compareRef) {
+    return {
+      baseRef,
+      compareRef,
+      mode,
+      files: [],
+      commits: [],
+      totalAdditions: 0,
+      totalDeletions: 0,
+      mergeBaseSha: null,
+    }
+  }
+
   const diffRange = mode === 'three-dot' ? `${baseRef}...${compareRef}` : `${baseRef}..${compareRef}`
 
   const [nsRes, numRes, mergeBaseRes, commits] = await Promise.all([
-    runGit(repoPath, ['diff', '--name-status', '-M', diffRange]),
-    runGit(repoPath, ['diff', '--numstat', '-M', diffRange]),
+    runGit(repoPath, ['diff', '--name-status', '-M', '-z', diffRange]),
+    runGit(repoPath, ['diff', '--numstat', '-M', '-z', diffRange]),
     runGit(repoPath, ['merge-base', baseRef, compareRef]),
     getCommits(repoPath, { ref: `${baseRef}..${compareRef}`, limit: 150 }),
   ])

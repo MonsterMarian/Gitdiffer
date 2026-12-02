@@ -118,5 +118,63 @@ describe('gitService - commits, branch diff & branch switching', () => {
     })
     expect(conflictRes.ok).toBe(false)
     expect(conflictRes.hasConflicts).toBe(true)
+
+    // Same-branch short-circuit returns empty summary
+    const sameSummary = await getBranchDiffSummary(repoPath, 'main', 'main', 'three-dot')
+    expect(sameSummary.files).toHaveLength(0)
+    expect(sameSummary.commits).toHaveLength(0)
+    expect(sameSummary.totalAdditions).toBe(0)
+  })
+
+  it('accurately assigns rename stats with -z when multiple files share basename index.ts', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gd-rename-'))
+    tempDirs.push(dir)
+
+    await runGit(dir, ['init', '-b', 'main'])
+    await runGit(dir, ['config', 'user.email', 'dev@example.com'])
+    await runGit(dir, ['config', 'user.name', 'Dev'])
+
+    await fs.mkdir(path.join(dir, 'src', 'a'), { recursive: true })
+    await fs.mkdir(path.join(dir, 'src', 'c'), { recursive: true })
+    await fs.writeFile(
+      path.join(dir, 'src', 'a', 'index.ts'),
+      'export const alpha = 1\nexport const beta = 2\nexport const gamma = 3\nexport const delta = 4\n',
+      'utf8',
+    )
+    await fs.writeFile(path.join(dir, 'src', 'c', 'index.ts'), 'export const c = 1\n', 'utf8')
+    await runGit(dir, ['add', '.'])
+    await runGit(dir, ['commit', '-m', 'base files'])
+
+    await fs.mkdir(path.join(dir, 'src', 'b'), { recursive: true })
+    await runGit(dir, ['mv', 'src/a/index.ts', 'src/b/index.ts'])
+    // Add 1 line to renamed file and 5 lines to src/c/index.ts
+    await fs.writeFile(
+      path.join(dir, 'src', 'b', 'index.ts'),
+      'export const alpha = 1\nexport const beta = 2\nexport const gamma = 3\nexport const delta = 4\nexport const eps = 5\n',
+      'utf8',
+    )
+    await fs.writeFile(
+      path.join(dir, 'src', 'c', 'index.ts'),
+      'export const c = 1\nexport const c2 = 2\nexport const c3 = 3\nexport const c4 = 4\nexport const c5 = 5\nexport const c6 = 6\n',
+      'utf8',
+    )
+    await runGit(dir, ['add', '.'])
+    await runGit(dir, ['commit', '-m', 'rename src/a/index.ts and edit src/c/index.ts'])
+
+    const headSha = (await runGit(dir, ['rev-parse', 'HEAD'])).stdout.trim()
+    const files = await getCommitFiles(dir, [headSha])
+    const renamed = files.find((f) => f.path === 'src/b/index.ts')
+    const other = files.find((f) => f.path === 'src/c/index.ts')
+
+    expect(renamed).toBeDefined()
+    expect(renamed?.status).toBe('R')
+    expect(renamed?.oldPath).toBe('src/a/index.ts')
+    expect(renamed?.additions).toBe(1)
+    expect(renamed?.deletions).toBe(0)
+
+    expect(other).toBeDefined()
+    expect(other?.status).toBe('M')
+    expect(other?.additions).toBe(5)
+    expect(other?.deletions).toBe(0)
   })
 })

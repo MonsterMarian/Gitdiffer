@@ -76,25 +76,25 @@ function createRgbaIcon(size) {
         continue
       }
 
-      // Base background: GitHub Desktop dark #24292e with subtle top-bottom depth
+      // Base background: slashunderscore / S/_ave obsidian #09090b -> #151519
       const t = y / size
-      let r = Math.round(36 - t * 6)
-      let g = Math.round(41 - t * 6)
-      let b = Math.round(46 - t * 6)
+      let r = Math.round(21 - t * 10)
+      let g = Math.round(21 - t * 10)
+      let b = Math.round(25 - t * 10)
 
-      // Subtle border highlight
+      // Subtle border highlight (#32323a)
       if (
         dEdge > radius - 3 &&
         (x < left || x > right) &&
         (y < top || y > bottom)
       ) {
-        r = 68
-        g = 77
-        b = 86
+        r = 50
+        g = 50
+        b = 58
       } else if (x < pad + 3 || x > size - pad - 3 || y < pad + 3 || y > size - pad - 3) {
-        r = 68
-        g = 77
-        b = 86
+        r = 50
+        g = 50
+        b = 58
       }
 
       // Git branch / diff graphic
@@ -104,23 +104,23 @@ function createRgbaIcon(size) {
       const branchX = size * 0.66
       const branchTopY = size * 0.34
       const midY = size * 0.56
-      const stroke = size * 0.042
+      const stroke = size * 0.044
 
-      // Vertical trunk line (blue #0366d6 / #58a6ff)
+      // Vertical trunk line (Amber #fbbf24)
       if (distPointToSegment(x, y, mainX, topY, mainX, botY) <= stroke) {
-        r = 88
-        g = 166
-        b = 255
+        r = 251
+        g = 191
+        b = 36
       }
 
-      // Branch curve / split line (green #28a745)
+      // Branch curve / split line (Emerald #4ade80)
       if (
         distPointToSegment(x, y, mainX, midY, branchX, branchTopY + size * 0.06) <= stroke ||
         distPointToSegment(x, y, branchX, branchTopY, branchX, branchTopY + size * 0.07) <= stroke
       ) {
-        r = 40
-        g = 167
-        b = 69
+        r = 74
+        g = 222
+        b = 128
       }
 
       // Nodes
@@ -131,23 +131,23 @@ function createRgbaIcon(size) {
       const dBr = Math.hypot(x - branchX, y - branchTopY)
 
       if (dTop <= nodeR || dBot <= nodeR) {
-        r = 88
-        g = 166
-        b = 255
+        r = 251
+        g = 191
+        b = 36
         if (dTop <= innerR || dBot <= innerR) {
-          r = 29
-          g = 33
-          b = 37
+          r = 14
+          g = 14
+          b = 17
         }
       }
       if (dBr <= nodeR) {
-        r = 40
-        g = 167
-        b = 69
+        r = 74
+        g = 222
+        b = 128
         if (dBr <= innerR) {
-          r = 29
-          g = 33
-          b = 37
+          r = 14
+          g = 14
+          b = 17
         }
       }
 
