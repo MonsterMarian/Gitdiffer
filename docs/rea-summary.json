@@ -1,0 +1,251 @@
+{
+  "tool": "rea-agents@6.7.0",
+  "target_package": "GitHubDesktop-3.7.1-x64-full.nupkg",
+  "root_artifact_sha256": "8e54923b03fc84e0895bfe2fcf528658788585b398bb5f70974ca10fada136fc",
+  "main_evidence_id": "ev_ea8e839be8677251ce4574be9807027eeb5b97dc9c9a6c7305c04d8fec57571b",
+  "main_summary_view_evidence_id": "ev_a976ca05046aadf529de99cccf3c31032893a3db7be9a27cb9732282c78304a5",
+  "main_summary": {
+    "input_path": "C:\\Users\\mvystavel\\Grav-Projekty\\GitDiffer\\.reverse-engineering\\extracted\\app",
+    "format": "directory",
+    "root_artifact_sha256": "8e54923b03fc84e0895bfe2fcf528658788585b398bb5f70974ca10fada136fc",
+    "source_selection": {
+      "requested_paths": [
+        "package.json",
+        "index.html",
+        "main.js",
+        "cli.js",
+        "highlighter.js",
+        "140.js",
+        "174.js",
+        "429.js",
+        "578.js"
+      ],
+      "unselected_files": 205
+    },
+    "statistics": {
+      "relevant_files": 214,
+      "nested_asar_containers": 0,
+      "text_bytes_read": 299855,
+      "invalid_utf8_files": 0,
+      "parsed_javascript_files": 7,
+      "skipped_javascript_files": 0,
+      "visited_ast_nodes": 90367,
+      "findings": 407,
+      "modules": 133,
+      "parse_failures": 0
+    },
+    "electron": {
+      "browser_windows": 0,
+      "explicit_web_preferences": 0,
+      "preload_entrypoints": 0,
+      "context_bridge_apis": 0,
+      "exposed_api_members": 0,
+      "ipc": {
+        "operations": 0,
+        "literal_channels": 0,
+        "dynamic_channel_operations": 0,
+        "renderer_transmissions": 0,
+        "renderer_listeners": 0,
+        "main_handlers": 0,
+        "paired_renderer_transmissions": 0,
+        "ambiguous_renderer_transmissions": 0,
+        "unpaired_literal_renderer_transmissions": 0
+      },
+      "sender_validation_observations": 0,
+      "utility_processes": 0,
+      "resolved_utility_entrypoints": 0,
+      "native_addon_bindings": 0,
+      "resolved_native_addon_bindings": 0
+    },
+    "coverage": {
+      "application": {
+        "status": "partial",
+        "truncated": false,
+        "omitted_count": null,
+        "limits": []
+      },
+      "semantic": {
+        "status": "partial",
+        "truncated": true,
+        "omitted_nodes": null,
+        "omitted_relations": null,
+        "limits": [
+          {
+            "name": "semantic_graph_file_node_ceiling",
+            "value": 20000,
+            "unit": "items"
+          },
+          {
+            "name": "semantic_graph_node_ceiling",
+            "value": 100000,
+            "unit": "items"
+          }
+        ],
+        "families": [
+          {
+            "family": "boundary",
+            "status": "partial",
+            "retained_relations": 18,
+            "omitted_relations": null,
+            "unknown_count": 104
+          },
+          {
+            "family": "call-flow",
+            "status": "partial",
+            "retained_relations": 3386,
+            "omitted_relations": null,
+            "unknown_count": 5117
+          },
+          {
+            "family": "child-process",
+            "status": "partial",
+            "retained_relations": 3,
+            "omitted_relations": null,
+            "unknown_count": 106
+          },
+          {
+            "family": "closure",
+            "status": "partial",
+            "retained_relations": 4525,
+            "omitted_relations": null,
+            "unknown_count": 104
+          },
+          {
+            "family": "configuration",
+            "status": "partial",
+            "retained_relations": 1,
+            "omitted_relations": null,
+            "unknown_count": 104
+          },
+          {
+            "family": "data-flow",
+            "status": "partial",
+            "retained_relations": 20651,
+            "omitted_relations": null,
+            "unknown_count": 5830
+          },
+          {
+            "family": "event",
+            "status": "partial",
+            "retained_relations": 22,
+            "omitted_relations": null,
+            "unknown_count": 115
+          },
+          {
+            "family": "object-flow",
+            "status": "partial",
+            "retained_relations": 1048,
+            "omitted_relations": null,
+            "unknown_count": 10146
+          },
+          {
+            "family": "promise-ownership",
+            "status": "partial",
+            "retained_relations": 275,
+            "omitted_relations": null,
+            "unknown_count": 232
+          },
+          {
+            "family": "request",
+            "status": "partial",
+            "retained_relations": 0,
+            "omitted_relations": null,
+            "unknown_count": 104
+          },
+          {
+            "family": "resource-lifecycle",
+            "status": "partial",
+            "retained_relations": 0,
+            "omitted_relations": null,
+            "unknown_count": 104
+          },
+          {
+            "family": "timer",
+            "status": "partial",
+            "retained_relations": 3,
+            "omitted_relations": null,
+            "unknown_count": 111
+          }
+        ]
+      },
+      "application_unknowns": 196,
+      "semantic_unknowns": 22177
+    },
+    "limitation_count": 9
+  },
+  "renderer_analysis": {
+    "status": "provider_timeout_with_partial_observation",
+    "timeout_ms": 120000,
+    "partial_evidence_id": "ev_9f32f5024c8c6e96351de80600803fd8c639bca05794f97f9006a46ae078fb4e",
+    "partial_statistics": {
+      "relevant_files": 214,
+      "nested_asar_containers": 0,
+      "text_bytes_read": 4303806,
+      "invalid_utf8_files": 0,
+      "parsed_javascript_files": 2,
+      "skipped_javascript_files": 0,
+      "visited_ast_nodes": 905765,
+      "findings": 1900,
+      "modules": 730,
+      "parse_failures": 0
+    }
+  },
+  "electron_boundaries": {
+    "main_entrypoint": "main.js",
+    "renderer_entrypoint": "index.html -> renderer.js + renderer.css",
+    "browser_window_snippets": [],
+    "min_dimensions_snippets": [
+      "minWidth:600,minHeight:500,show:!1,backgroundColor:\"#fff\",webPreferences:{disableBlinkFeatures:\"Auxclick\",nodeIntegration:!0,spellcheck:!1,contextIsolation:!1"
+    ],
+    "native_addons_removed_in_gitdiffer": [
+      "keytar.node",
+      "koffi.node",
+      "registry.node",
+      "fs_admin.node",
+      "windows-argv-parser.node",
+      "desktop-notifications.node",
+      "copilot/prebuilds/win32-x64/*.node"
+    ],
+    "ipc_channels": [
+      "get-app-architecture",
+      "get-app-menu",
+      "get-app-path",
+      "get-current-window-state",
+      "get-current-window-zoom-factor",
+      "get-exec-path",
+      "get-guid",
+      "get-notifications-permission",
+      "get-path",
+      "menu-event",
+      "open-external",
+      "open-external-editor",
+      "open-in-copilot-app",
+      "open-in-shell",
+      "open-pull-request",
+      "open-repository",
+      "open-repository-from-url",
+      "open-url",
+      "open-with-external-editor",
+      "open-working-directory",
+      "renderer-ready",
+      "show-about",
+      "show-branches",
+      "show-branches-list",
+      "show-changes",
+      "show-contextual-menu",
+      "show-devtools",
+      "show-history",
+      "show-preferences",
+      "show-repository-list",
+      "show-repository-settings",
+      "show-stashed-changes",
+      "show-worktrees"
+    ],
+    "sidebar_default_width_snippets": [
+      "sidebarWidth=Es(250)",
+      "sidebarWidth=Es((0,A.WZ)(an,250)),this.commitSummaryWidth=Es((0,A.WZ)(cn,250)),this.stashedFilesWidth=Es((0,A.WZ)(ln,250)),this.pullRequestFileListWidth=Es((0,A.WZ)(hn,250)),this.branchDropdownWidth=Es((0,A.WZ)(dn,un",
+      "sidebarWidth=Es(this.sidebarWidth,220,r),s-=(0,qt.q)(this.sidebarWidth)"
+    ],
+    "main_window_snippet": "sDownloadingUpdate=!1;minWidth=960;minHeight=660;shouldMaximizeOnShow=!1;constructor(){const e=ut()()({defaultWidth:this.minWidth,defaultHeight:this.minHeight,maximize:!1}),t={x:e.x,y:e.y,width:e.width,height:e.height,minWidth:this.minWidth,minHeight:this.minHeight,show:!1,backgroundColor:\"#fff\",webPreferences:{disableBlinkFeatures:\"Auxclick\",nodeIntegration:!0,spellcheck:!0,contextIsolation:!1},acceptFirstMouse:!0,frame:!1};this.window=new(le().BrowserWindow)(t),dt(this.window.webContents),function(e){(0,r().bz)((t,n,r)=>{n"
+  }
+}
