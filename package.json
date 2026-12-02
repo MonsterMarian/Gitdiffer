@@ -8,10 +8,41 @@
     "build:electron": "node scripts/build-electron.mjs",
     "build:renderer": "vite build",
     "build": "npm run build:electron && npm run build:renderer",
+    "dist:exe": "npm run build && electron-builder --win portable",
     "dev": "vite",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
+  },
+  "build": {
+    "appId": "com.gitdiffer.desktop",
+    "productName": "GitDiffer",
+    "npmRebuild": false,
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "GitDiffer.exe"
+    },
+    "portable": {
+      "artifactName": "GitDiffer.exe"
+    }
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -23,6 +54,7 @@
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.24.2",
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
