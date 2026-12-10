@@ -1,0 +1,16 @@
+{
+  "name": "gitdiffer",
+  "description": "GitDiffer: AI changes reviewed as before/after screenshots, accepted or rejected in the GitDiffer app.",
+  "owner": {
+    "name": "MonsterMarian",
+    "url": "https://github.com/MonsterMarian"
+  },
+  "plugins": [
+    {
+      "name": "gitdiffer",
+      "description": "/gitdiffer:review — make a change on its own branch, capture before/after screenshots, review in GitDiffer. Runs only when you type the command.",
+      "source": "./plugin",
+      "category": "productivity"
+    }
+  ]
+}

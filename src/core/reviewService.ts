@@ -3,7 +3,7 @@ import path from 'node:path'
 import { resolveGitDirs, runGit } from './gitRunner'
 import { ReviewActionResult, ReviewInfo } from './types'
 
-// Reviews are written by plugin/skills/gitdiffer-review/review.mjs into <git-common-dir>/gitdiffer/reviews/<id>/.
+// Reviews are written by plugin/skills/review/review.mjs into <git-common-dir>/gitdiffer/reviews/<id>/.
 async function reviewsDir(repoPath: string): Promise<string> {
   const dirs = await resolveGitDirs(repoPath)
   return path.join(dirs.gitCommonDir, 'gitdiffer', 'reviews')

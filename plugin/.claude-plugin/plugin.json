@@ -1,0 +1,9 @@
+{
+  "name": "gitdiffer",
+  "version": "0.1.0",
+  "description": "Before/after screenshots of AI changes (web, Android, Windows desktop, any command), reviewed and accepted or rejected in the GitDiffer app. Manual only: /gitdiffer:review.",
+  "author": {
+    "name": "MonsterMarian",
+    "url": "https://github.com/MonsterMarian"
+  }
+}

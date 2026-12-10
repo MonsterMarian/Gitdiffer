@@ -18,7 +18,7 @@ export const ReviewSidebar: React.FC<ReviewSidebarProps> = ({ reviews, selectedI
   <div className="review-list">
     {reviews.length === 0 && (
       <div className="review-empty">
-        Zatím žádné AI změny. Vzniknou, když v Claude Code použiješ <code>/gitdiffer-review</code>.
+        Zatím žádné AI změny. Vzniknou, když v Claude Code použiješ <code>/gitdiffer:review</code>.
       </div>
     )}
     {reviews.map((r) => (

@@ -5,10 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { encodePng } from './fixtures/encodePng.mjs'
-import { decodePng, diffImages } from '../plugin/skills/gitdiffer-review/png.mjs'
-import { findVisibleNode } from '../plugin/skills/gitdiffer-review/review.mjs'
+import { decodePng, diffImages } from '../plugin/skills/review/png.mjs'
+import { findVisibleNode } from '../plugin/skills/review/review.mjs'
 
-const SCRIPT = path.resolve('plugin/skills/gitdiffer-review/review.mjs')
+const SCRIPT = path.resolve('plugin/skills/review/review.mjs')
 
 const tempDirs = []
 afterEach(() => {
