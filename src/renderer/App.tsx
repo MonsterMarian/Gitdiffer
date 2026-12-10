@@ -537,17 +537,21 @@ export const App: React.FC = () => {
   )
 
   const handleReviewAction = useCallback(
-    async (review: ReviewInfo, action: 'accept' | 'reject') => {
+    async (review: ReviewInfo | null, action: 'accept' | 'reject' | 'comment' | 'send', comment = '') => {
       if (!activeRepo) return
       setIsReviewBusy(true)
       try {
         const res =
           action === 'accept'
-            ? await window.gitDiffer.acceptReview(activeRepo.path, review.id)
-            : await window.gitDiffer.rejectReview(activeRepo.path, review.id)
+            ? await window.gitDiffer.acceptReview(activeRepo.path, review!.id, comment)
+            : action === 'reject'
+              ? await window.gitDiffer.rejectReview(activeRepo.path, review!.id, comment)
+              : action === 'comment'
+                ? await window.gitDiffer.commentReview(activeRepo.path, review!.id, comment)
+                : await window.gitDiffer.sendReviewFeedback(activeRepo.path)
         setBanner(
           res.ok
-            ? { kind: 'info', text: `${review.title}: ${res.message}` }
+            ? { kind: 'info', text: review ? `${review.title}: ${res.message}` : res.message ?? '' }
             : { kind: 'error', text: res.error ?? 'Akce selhala.' },
         )
         await loadRepoData(activeRepo, { preserveRefs: true })
@@ -792,7 +796,9 @@ export const App: React.FC = () => {
               <ReviewSidebar
                 reviews={reviews}
                 selectedId={selectedReviewId}
+                busy={isReviewBusy}
                 onSelect={setSelectedReviewId}
+                onSend={() => void handleReviewAction(null, 'send')}
               />
             ) : (
               <HistorySidebar
@@ -832,8 +838,9 @@ export const App: React.FC = () => {
               repoPath={repoState.repoPath}
               review={reviews.find((r) => r.id === selectedReviewId) ?? null}
               busy={isReviewBusy}
-              onAccept={(r) => void handleReviewAction(r, 'accept')}
-              onReject={(r) => void handleReviewAction(r, 'reject')}
+              onAccept={(r, c) => void handleReviewAction(r, 'accept', c)}
+              onReject={(r, c) => void handleReviewAction(r, 'reject', c)}
+              onComment={(r, c) => void handleReviewAction(r, 'comment', c)}
               onShowCode={(r) => {
                 setBaseRef(r.baseBranch)
                 setCompareRef(r.branch)

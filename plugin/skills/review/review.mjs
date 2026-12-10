@@ -2,7 +2,9 @@
 // GitDiffer review: AI change on its own branch + before/after screenshots for GitDiffer.
 // Usage:
 //   node review.mjs start "<title>" [--no-push]
-//   node review.mjs finish [--shots a,b] [--no-open]
+//   node review.mjs finish [<id>] [--shots a,b] [--no-open]
+//   node review.mjs revise <id>      (user commented "uprav" in GitDiffer)
+//   node review.mjs wait             (blocks until the user presses "Odeslat AI")
 // Data lives in <git-common-dir>/gitdiffer/ (never committed): recipes.json + reviews/<id>/.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -257,12 +259,29 @@ function parseArgs(argv) {
   const flags = {}
   const rest = []
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--shots') flags.shots = argv[++i]
+    if (argv[i] === '--shots' || argv[i] === '--timeout') flags[argv[i].slice(2)] = argv[++i]
     else if (argv[i].startsWith('--')) flags[argv[i].slice(2)] = true
     else rest.push(argv[i])
   }
   return { flags, rest }
 }
+
+// Last comments the user actually sent from GitDiffer (delivered feedback batches), newest first.
+function pastComments(p) {
+  const dir = path.join(p.root, 'feedback')
+  if (!fs.existsSync(dir)) return []
+  return fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith('.delivered'))
+    .sort()
+    .reverse()
+    .flatMap((f) => readJson(path.join(dir, f)).items)
+    .filter((i) => i.comment)
+    .slice(0, 5)
+    .map((i) => `  - ${i.title} (${STATUS[i.status]}): "${i.comment}"`)
+}
+
+const STATUS = { accepted: 'PŘIJATO', rejected: 'ODMÍTNUTO', pending: 'UPRAVIT', editing: 'UPRAVIT' }
 
 function start(cwd, title, flags) {
   if (!title) throw new UserError('chybí název změny: start "<název>"')
@@ -290,20 +309,47 @@ function start(cwd, title, flags) {
   }
   git(p.repo, 'switch', '-c', review.branch)
   writeJson(path.join(p.reviews, id, 'review.json'), review)
-  return `review ${id} založena na větvi ${review.branch}. Udělej změnu, pak: finish`
+  const past = pastComments(p)
+  return [
+    `review ${id} založena na větvi ${review.branch}. Udělej změnu, pak: finish`,
+    ...(past.length ? ['Dřívější komentáře uživatele k AI změnám (ber je v potaz):', ...past] : []),
+  ].join('\n')
 }
 
-function finish(cwd, flags) {
+// "Uprav to" from GitDiffer: continue on the same review branch, then finish again.
+function revise(cwd, id) {
+  const p = paths(cwd)
+  const review = listReviews(p).find((r) => r.id === id)
+  if (!review || review.status !== 'pending') throw new UserError(`review ${id} nečeká na úpravu`)
+  assertClean(p.repo)
+  git(p.repo, 'switch', '-q', review.branch)
+  writeJson(path.join(p.reviews, id, 'review.json'), { ...review, status: 'editing' })
+  return `jsi na ${review.branch}. Komentář uživatele: "${review.comment ?? ''}". Uprav kód, pak: finish`
+}
+
+function finish(cwd, flags, id) {
   const p = paths(cwd)
   const branch = git(p.repo, 'rev-parse', '--abbrev-ref', 'HEAD')
-  const review = listReviews(p).find((r) => r.branch === branch && (r.status === 'editing' || r.status === 'pending'))
-  if (!review) throw new UserError(`na větvi ${branch} není žádná rozpracovaná review; nejdřív start`)
+  const reviews = listReviews(p)
+  const review = id
+    ? reviews.find((r) => r.id === id)
+    : reviews.find((r) => r.branch === branch && (r.status === 'editing' || r.status === 'pending')) ??
+      reviews.find((r) => r.status === 'editing')
+  if (!review || !['editing', 'pending'].includes(review.status)) {
+    throw new UserError('nenašel jsem rozpracovanou review; nejdřív start (nebo finish <id>)')
+  }
   const dir = path.join(p.reviews, review.id)
   const recipes = readJson(p.recipes)
   const names = flags.shots ? flags.shots.split(',') : Object.keys(recipes)
   const missing = names.filter((n) => !recipes[n])
   if (missing.length || !names.length) throw new UserError(`neznámé recepty: ${missing.join(', ') || '(žádné)'}`)
 
+  if (branch !== review.branch) {
+    if (git(p.repo, 'status', '--porcelain')) {
+      throw new UserError(`necommitnuté změny jsou na větvi ${branch}, ne na ${review.branch}; přesuň je tam`)
+    }
+    git(p.repo, 'switch', '-q', review.branch)
+  }
   if (git(p.repo, 'status', '--porcelain')) {
     git(p.repo, 'add', '-A')
     git(p.repo, 'commit', '-q', '-m', review.title)
@@ -312,32 +358,65 @@ function finish(cwd, flags) {
     throw new UserError('na review větvi není žádná změna')
   }
 
+  // Ends on the base branch, so the next change can start while this one waits for the user.
   git(p.repo, 'switch', '-q', review.baseBranch)
+  captureAll(names, recipes, 'before', dir, p.repo)
+  git(p.repo, 'switch', '-q', review.branch)
+  let notes
   try {
-    captureAll(names, recipes, 'before', dir, p.repo)
+    notes = captureAll(names, recipes, 'after', dir, p.repo)
   } finally {
-    git(p.repo, 'switch', '-q', review.branch)
+    git(p.repo, 'switch', '-q', review.baseBranch)
   }
-  const notes = captureAll(names, recipes, 'after', dir, p.repo)
 
   let problems = 0
-  review.shots = names.map((name) => {
+  const shots = names.map((name) => {
     const before = `${name}.before.png`
     const after = `${name}.after.png`
     const diff = diffImages(decodePng(fs.readFileSync(path.join(dir, before))), decodePng(fs.readFileSync(path.join(dir, after))))
     if (!diff.box || notes[name]?.startsWith('CHYBA')) problems++
     return { name, before, after, ...diff, note: notes[name] }
   })
-  review.status = 'pending'
-  review.finishedAt = new Date().toISOString()
-  writeJson(path.join(dir, 'review.json'), review)
+  // A shot that misses the change keeps the review "editing" (hidden from accept) until the recipe is fixed.
+  const { comment, decidedAt, sentAt, ...rest } = review
+  writeJson(path.join(dir, 'review.json'), {
+    ...rest,
+    shots,
+    status: problems ? 'editing' : 'pending',
+    finishedAt: new Date().toISOString(),
+  })
 
-  const lines = review.shots.map((s) => {
+  const lines = shots.map((s) => {
     const where = s.box ? `změněno ${s.changedPercent} % (x=${s.box.x} y=${s.box.y} w=${s.box.w} h=${s.box.h})` : 'ZMĚNA NENÍ VIDĚT'
     return `  ${s.name}: ${where}${s.note ? `; ${s.note}` : ''}`
   })
-  const opened = flags['no-open'] ? 'neotvírám' : openGitDiffer(p.repo)
-  return { text: [`review ${review.id}: ${review.shots.length} screenshotů, ${opened}`, ...lines].join('\n'), problems }
+  const opened = problems ? 'GitDiffer neotvírám, dokud není změna vidět' : flags['no-open'] ? 'neotvírám' : openGitDiffer(p.repo)
+  return { text: [`review ${review.id}: ${shots.length} screenshotů, ${opened}`, ...lines].join('\n'), problems }
+}
+
+// Blocks until the user presses "Odeslat AI" in GitDiffer, then prints that batch. Run it in the background.
+function waitForFeedback(cwd, flags) {
+  const p = paths(cwd)
+  const dir = path.join(p.root, 'feedback')
+  const deadline = Date.now() + Number(flags.timeout || 24 * 3600) * 1000
+  for (;;) {
+    const batches = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort() : []
+    if (batches.length) {
+      const items = []
+      for (const f of batches) {
+        items.push(...readJson(path.join(dir, f)).items)
+        fs.renameSync(path.join(dir, f), path.join(dir, f.replace(/\.json$/, '.delivered')))
+      }
+      const waiting = listReviews(p).filter((r) => r.status === 'pending' && !r.decidedAt).length
+      return [
+        `Zpětná vazba z GitDifferu (${items.length}):`,
+        ...items.map((i) => `  - ${i.id} "${i.title}": ${STATUS[i.status]}${i.comment ? ` — "${i.comment}"` : ''}`),
+        `Ještě čeká na rozhodnutí uživatele: ${waiting}`,
+      ].join('\n')
+    }
+    if (Date.now() > deadline) return 'uživatel nic neodeslal (timeout)'
+    sleep(2000)
+  }
 }
 
 function main() {
@@ -345,15 +424,17 @@ function main() {
   const { flags, rest } = parseArgs(argv)
   try {
     if (cmd === 'start') console.log(start(process.cwd(), rest.join(' '), flags))
+    else if (cmd === 'revise') console.log(revise(process.cwd(), rest[0]))
+    else if (cmd === 'wait') console.log(waitForFeedback(process.cwd(), flags))
     else if (cmd === 'finish') {
-      const { text, problems } = finish(process.cwd(), flags)
+      const { text, problems } = finish(process.cwd(), flags, rest[0])
       console.log(text)
       if (problems) {
         console.log('Uprav recept (jiná obrazovka, scroll, expectText) a spusť finish znovu.')
         process.exitCode = 2
       }
     } else {
-      console.log('použití: review.mjs start "<název>" [--no-push] | finish [--shots a,b] [--no-open]')
+      console.log('použití: review.mjs start "<název>" [--no-push] | finish [<id>] [--shots a,b] [--no-open] | revise <id> | wait [--timeout s]')
       process.exitCode = 1
     }
   } catch (err) {

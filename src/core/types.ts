@@ -209,6 +209,14 @@ export interface ReviewInfo {
   createdAt: string
   finishedAt?: string
   shots: ReviewShot[]
+  comment?: string
+  decidedAt?: string
+  sentAt?: string
+}
+
+// Decided or commented since the last "Odeslat AI".
+export function needsSending(review: ReviewInfo): boolean {
+  return Boolean(review.decidedAt) && (review.decidedAt ?? '') > (review.sentAt ?? '')
 }
 
 export interface ReviewActionResult {

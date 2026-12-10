@@ -57,17 +57,34 @@ and `wait` (ms before capture).
 ## 3. Make the change
 
 Edit the code as asked. Don't commit, merge or push yourself: `finish` commits on the review branch, and the user's
-**Přijmout** in GitDiffer merges and pushes.
+**Přijmout** in GitDiffer merges and pushes. One review = one change the user can accept or reject on its own.
 
 ## 4. Finish
 
 `R finish` (optionally `--shots a,b` to capture only some recipes). It builds and captures *before* on the base
-branch and *after* on the review branch, then opens GitDiffer.
+branch and *after* on the review branch, then switches back to the base branch and opens GitDiffer.
 
-- Exit 0: reply with one or two lines saying the change is waiting in GitDiffer under Review.
+- Exit 0: the change waits in GitDiffer. If the user asked for several changes, do the next one now (back to step 1:
+  each change gets its own review, so the user can judge them one by one).
 - Exit 2, `ZMĚNA NENÍ VIDĚT` or `CHYBA: "…" na obrazovce není`: the screenshot misses the change. Fix the recipe
   (another screen, a scroll step such as `shell input swipe 500 1500 500 500`, the right `expectText`) and run
   `R finish` again. After two failed attempts, tell the user what you tried instead of looping.
 - Exit 1: read the error. A build failure prints the end of the log; the full logs are next to the review.
 
-After the user decides in GitDiffer, nothing more is needed. If they reject it and want another try, start again.
+## 5. Wait for the user's verdict
+
+When all changes are waiting, run `R wait` **in the background** (Bash with `run_in_background: true`) and tell the
+user in one or two lines that the changes are in GitDiffer under Review, and that you get their verdict after they press
+**Odeslat AI**. Then end your turn. Waiting costs nothing; you are woken up when they send.
+
+The output lists only what the user judged since the last send. Act on each line:
+
+- `PŘIJATO`: merged (and pushed) already. Nothing to do; keep any comment in mind as a preference.
+- `ODMÍTNUTO` without a comment: dropped. Nothing to do.
+- `ODMÍTNUTO — "comment"`: dropped. Make a new attempt that follows the comment (steps 1–4, a new review).
+- `UPRAVIT — "comment"`: `R revise <id>`, change the code as the comment says, `R finish`. Same review, new screenshots.
+
+If anything still waits for a decision or you made new attempts, run `R wait` in the background again. Stop when nothing
+waits and nothing was sent back for rework. Never merge, push or delete review branches yourself; GitDiffer does that.
+
+`start` also prints the user's last comments from earlier reviews: follow them in the new change.

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { encodePng } from './fixtures/encodePng.mjs'
 import { decodePng, diffImages } from '../plugin/skills/review/png.mjs'
 import { findVisibleNode } from '../plugin/skills/review/review.mjs'
+import { commentReview, sendFeedback } from '../src/core/reviewService'
 
 const SCRIPT = path.resolve('plugin/skills/review/review.mjs')
 
@@ -51,7 +52,7 @@ describe('review.mjs start/finish', () => {
   const run = (cwd, ...args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8' })
   const git = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' }).stdout.trim()
 
-  it('creates a review branch, commits the change and captures before/after', () => {
+  it('creates a review branch, commits the change and captures before/after', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gd-review-'))
     tempDirs.push(dir)
     const repo = path.join(dir, 'repo')
@@ -95,7 +96,8 @@ describe('review.mjs start/finish', () => {
     expect(finished.stdout).toMatch(/square: změněno 9 % \(x=3 y=3 w=3 h=3\)/)
 
     expect(git(repo, 'status', '--porcelain')).toBe('')
-    expect(git(repo, 'log', '-1', '--format=%s')).toBe('Tmavší čtverec')
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+    expect(git(repo, 'log', '-1', '--format=%s', branch)).toBe('Tmavší čtverec')
     const id = branch.slice('review/'.length)
     const review = JSON.parse(fs.readFileSync(path.join(repo, '.git', 'gitdiffer', 'reviews', id, 'review.json'), 'utf8'))
     expect(review).toMatchObject({ status: 'pending', baseBranch: 'main', branch, push: true })
@@ -106,9 +108,39 @@ describe('review.mjs start/finish', () => {
     fs.writeFileSync(still, `import fs from 'node:fs'; fs.writeFileSync(process.argv[2], fs.readFileSync(${JSON.stringify(path.join(dir, 'static.png'))}))`)
     fs.writeFileSync(path.join(dir, 'static.png'), encodePng(4, 4, () => [1, 2, 3]))
     fs.writeFileSync(recipes, JSON.stringify({ blank: { type: 'command', command: `node "${still}" {out}` } }))
-    const invisible = run(repo, 'finish', '--no-open')
+    const invisible = run(repo, 'finish', id, '--no-open')
     expect(invisible.status).toBe(2)
     expect(invisible.stdout).toMatch(/blank: ZMĚNA NENÍ VIDĚT/)
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+    const reviewFile = path.join(repo, '.git', 'gitdiffer', 'reviews', id, 'review.json')
+    expect(JSON.parse(fs.readFileSync(reviewFile, 'utf8')).status).toBe('editing')
+
+    // Fixed recipe → plain finish picks the still-editing review again.
+    fs.writeFileSync(recipes, JSON.stringify({ square: { type: 'command', command: `node "${maker}" {out}` } }))
+    expect(run(repo, 'finish', '--no-open').status).toBe(0)
+
+    // User comments "uprav" in GitDiffer and presses Odeslat AI → wait delivers it once.
+    expect((await commentReview(repo, id, 'ještě tmavší okraj')).ok).toBe(true)
+    expect((await sendFeedback(repo)).ok).toBe(true)
+    expect((await sendFeedback(repo)).ok).toBe(false)
+    const waited = run(repo, 'wait', '--timeout', '5')
+    expect(waited.stdout).toMatch(new RegExp(`${id} "Tmavší čtverec": UPRAVIT — "ještě tmavší okraj"`))
+    expect(run(repo, 'wait', '--timeout', '1').stdout).toMatch(/timeout/)
+
+    // Revise on the same branch, finish again: new shots, comment cleared, back on main.
+    expect(run(repo, 'revise', id).stdout).toMatch(/ještě tmavší okraj/)
     expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe(branch)
-  })
+    fs.writeFileSync(path.join(repo, 'color.txt'), '20')
+    expect(run(repo, 'finish', '--no-open').status).toBe(0)
+    const revised = JSON.parse(fs.readFileSync(reviewFile, 'utf8'))
+    expect(revised).toMatchObject({ status: 'pending' })
+    expect(revised.comment).toBeUndefined()
+    expect(git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+    expect(git(repo, 'rev-list', '--count', `main..${branch}`)).toBe('2')
+
+    // A second change can start while the first one waits; it sees the past comment.
+    const second = run(repo, 'start', 'Druhá změna')
+    expect(second.status).toBe(0)
+    expect(second.stdout).toMatch(/ještě tmavší okraj/)
+  }, 60000)
 })

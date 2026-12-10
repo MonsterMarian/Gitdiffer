@@ -23,7 +23,14 @@ import {
   getRepoState,
   switchBranch,
 } from '../src/core/gitService'
-import { acceptReview, listReviews, readReviewImage, rejectReview } from '../src/core/reviewService'
+import {
+  acceptReview,
+  commentReview,
+  listReviews,
+  readReviewImage,
+  rejectReview,
+  sendFeedback,
+} from '../src/core/reviewService'
 import {
   AppPreferences,
   BranchDiffMode,
@@ -520,12 +527,16 @@ function registerIpcHandlers(): void {
   ipcMain.handle('review:image', async (_event, repoPath: string, id: string, file: string) =>
     readReviewImage(repoPath, id, file),
   )
-  ipcMain.handle('review:accept', async (_event, repoPath: string, id: string) =>
-    acceptReview(repoPath, id),
+  ipcMain.handle('review:accept', async (_event, repoPath: string, id: string, comment: string) =>
+    acceptReview(repoPath, id, comment),
   )
-  ipcMain.handle('review:reject', async (_event, repoPath: string, id: string) =>
-    rejectReview(repoPath, id),
+  ipcMain.handle('review:reject', async (_event, repoPath: string, id: string, comment: string) =>
+    rejectReview(repoPath, id, comment),
   )
+  ipcMain.handle('review:comment', async (_event, repoPath: string, id: string, comment: string) =>
+    commentReview(repoPath, id, comment),
+  )
+  ipcMain.handle('review:send', async (_event, repoPath: string) => sendFeedback(repoPath))
 
   ipcMain.handle('app:readyForScreenshot', async () => {
     await captureVerificationScreenshot()

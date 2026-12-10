@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { ReviewInfo, ReviewShot } from '../../core/types'
+import { needsSending, ReviewInfo, ReviewShot } from '../../core/types'
 
 const STATUS_LABEL: Record<ReviewInfo['status'], string> = {
   editing: 'AI pracuje',
@@ -11,11 +11,23 @@ const STATUS_LABEL: Record<ReviewInfo['status'], string> = {
 interface ReviewSidebarProps {
   reviews: ReviewInfo[]
   selectedId: string | null
+  busy: boolean
   onSelect: (id: string) => void
+  onSend: () => void
 }
 
-export const ReviewSidebar: React.FC<ReviewSidebarProps> = ({ reviews, selectedId, onSelect }) => (
+export const ReviewSidebar: React.FC<ReviewSidebarProps> = ({ reviews, selectedId, busy, onSelect, onSend }) => {
+  const unsent = reviews.filter(needsSending).length
+  return (
   <div className="review-list">
+    {reviews.length > 0 && (
+      <div className="review-send">
+        <button type="button" className="btn-primary" disabled={busy || unsent === 0} onClick={onSend}>
+          Odeslat AI ({unsent})
+        </button>
+        <span>pošle jen to, co jsi od minula posoudil</span>
+      </div>
+    )}
     {reviews.length === 0 && (
       <div className="review-empty">
         Zatím žádné AI změny. Vzniknou, když v Claude Code použiješ <code>/gitdiffer:review</code>.
@@ -28,7 +40,10 @@ export const ReviewSidebar: React.FC<ReviewSidebarProps> = ({ reviews, selectedI
         className={`review-list-row ${r.id === selectedId ? 'selected' : ''}`}
         onClick={() => onSelect(r.id)}
       >
-        <span className="review-list-title">{r.title}</span>
+        <span className="review-list-title">
+          {needsSending(r) && <span className="review-unsent-dot" title="Ještě neodesláno AI" />}
+          {r.title}
+        </span>
         <span className={`review-status review-status-${r.status}`}>{STATUS_LABEL[r.status]}</span>
         <span className="review-list-meta">
           {new Date(r.createdAt).toLocaleString('cs-CZ')} · {r.baseBranch}
@@ -36,7 +51,8 @@ export const ReviewSidebar: React.FC<ReviewSidebarProps> = ({ reviews, selectedI
       </button>
     ))}
   </div>
-)
+  )
+}
 
 const ShotImage: React.FC<{ src: string | null | undefined; shot: ReviewShot; label: string }> = ({ src, shot, label }) => (
   <figure className="review-shot-figure">
@@ -62,13 +78,19 @@ interface ReviewPaneProps {
   repoPath: string
   review: ReviewInfo | null
   busy: boolean
-  onAccept: (review: ReviewInfo) => void
-  onReject: (review: ReviewInfo) => void
+  onAccept: (review: ReviewInfo, comment: string) => void
+  onReject: (review: ReviewInfo, comment: string) => void
+  onComment: (review: ReviewInfo, comment: string) => void
   onShowCode: (review: ReviewInfo) => void
 }
 
-export const ReviewPane: React.FC<ReviewPaneProps> = ({ repoPath, review, busy, onAccept, onReject, onShowCode }) => {
+export const ReviewPane: React.FC<ReviewPaneProps> = ({ repoPath, review, busy, onAccept, onReject, onComment, onShowCode }) => {
   const [images, setImages] = useState<Record<string, string | null>>({})
+  const [comment, setComment] = useState('')
+
+  useEffect(() => {
+    setComment(review?.comment ?? '')
+  }, [review?.id, review?.comment])
 
   useEffect(() => {
     setImages({})
@@ -105,19 +127,47 @@ export const ReviewPane: React.FC<ReviewPaneProps> = ({ repoPath, review, busy, 
               Kód
             </button>
           )}
+          {review.status === 'pending' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy || !comment.trim()}
+              title="Nech změnu čekat a pošli AI, co upravit"
+              onClick={() => onComment(review, comment)}
+            >
+              Jen komentář
+            </button>
+          )}
           {open && (
-            <button type="button" className="btn-secondary review-reject" disabled={busy} onClick={() => onReject(review)}>
+            <button type="button" className="btn-secondary review-reject" disabled={busy} onClick={() => onReject(review, comment)}>
               Odmítnout
             </button>
           )}
           {review.status === 'pending' && (
-            <button type="button" className="btn-primary" disabled={busy} onClick={() => onAccept(review)}>
+            <button type="button" className="btn-primary" disabled={busy} onClick={() => onAccept(review, comment)}>
               Přijmout
             </button>
           )}
           {!open && <span className={`review-status review-status-${review.status}`}>{STATUS_LABEL[review.status]}</span>}
         </div>
       </div>
+
+      {open ? (
+        <textarea
+          className="review-comment"
+          placeholder="Komentář pro AI (nepovinný): co se ti líbí nebo nelíbí…"
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          rows={2}
+        />
+      ) : (
+        review.comment && <div className="review-comment-saved">„{review.comment}“</div>
+      )}
+      {review.decidedAt && (
+        <div className="review-sent-state">
+          {needsSending(review) ? 'Čeká na Odeslat AI' : 'Odesláno AI'}
+        </div>
+      )}
 
       {review.status === 'editing' && (
         <div className="review-empty">AI změnu ještě dělá, screenshoty se objeví po dokončení.</div>

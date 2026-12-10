@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { resolveGitDirs, runGit } from './gitRunner'
-import { ReviewActionResult, ReviewInfo } from './types'
+import { needsSending, ReviewActionResult, ReviewInfo } from './types'
 
 // Reviews are written by plugin/skills/review/review.mjs into <git-common-dir>/gitdiffer/reviews/<id>/.
 async function reviewsDir(repoPath: string): Promise<string> {
@@ -58,7 +58,12 @@ async function leaveReviewBranch(repoPath: string, review: ReviewInfo): Promise<
   if (current !== review.baseBranch) await git(repoPath, ['switch', review.baseBranch])
 }
 
-export async function acceptReview(repoPath: string, id: string): Promise<ReviewActionResult> {
+async function save(file: string, review: ReviewInfo, changes: Partial<ReviewInfo>): Promise<void> {
+  await fs.writeFile(file, JSON.stringify({ ...review, ...changes }, null, 2))
+}
+
+// Comment is optional; the AI only learns about decisions when the user presses "Odeslat AI" (sendFeedback).
+export async function acceptReview(repoPath: string, id: string, comment = ''): Promise<ReviewActionResult> {
   try {
     const { review, file } = await load(repoPath, id)
     if (review.status !== 'pending') return { ok: false, error: 'Tahle review nečeká na rozhodnutí.' }
@@ -82,14 +87,14 @@ export async function acceptReview(repoPath: string, id: string): Promise<Review
         message += ' Větev nemá upstream, nepushuji.'
       }
     }
-    await fs.writeFile(file, JSON.stringify({ ...review, status: 'accepted' }, null, 2))
+    await save(file, review, { status: 'accepted', comment, decidedAt: new Date().toISOString() })
     return { ok: true, message }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }
 }
 
-export async function rejectReview(repoPath: string, id: string): Promise<ReviewActionResult> {
+export async function rejectReview(repoPath: string, id: string, comment = ''): Promise<ReviewActionResult> {
   try {
     const { review, file } = await load(repoPath, id)
     if (review.status !== 'pending' && review.status !== 'editing') {
@@ -97,8 +102,49 @@ export async function rejectReview(repoPath: string, id: string): Promise<Review
     }
     await leaveReviewBranch(repoPath, review)
     await runGit(repoPath, ['branch', '-D', review.branch])
-    await fs.writeFile(file, JSON.stringify({ ...review, status: 'rejected' }, null, 2))
+    await save(file, review, { status: 'rejected', comment, decidedAt: new Date().toISOString() })
     return { ok: true, message: `Změna zahozena, jsi zpět na ${review.baseBranch}.` }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// "Uprav to": keeps the change waiting and asks the AI to revise it on the same branch.
+export async function commentReview(repoPath: string, id: string, comment: string): Promise<ReviewActionResult> {
+  try {
+    const { review, file } = await load(repoPath, id)
+    if (review.status !== 'pending') return { ok: false, error: 'Komentář bez rozhodnutí jde jen u čekající změny.' }
+    if (!comment.trim()) return { ok: false, error: 'Napiš, co upravit.' }
+    await save(file, review, { comment, decidedAt: new Date().toISOString() })
+    return { ok: true, message: 'Komentář uložen, AI ho dostane po Odeslat AI.' }
+  } catch (err) {
+    return { ok: false, error: (err as Error).message }
+  }
+}
+
+// Writes one feedback batch for everything decided since the last send; review.mjs "wait" hands it to the AI.
+export async function sendFeedback(repoPath: string): Promise<ReviewActionResult> {
+  try {
+    const root = await reviewsDir(repoPath)
+    const toSend = (await listReviews(repoPath)).filter(needsSending)
+    if (toSend.length === 0) return { ok: false, error: 'Není co odeslat.' }
+    const sentAt = new Date().toISOString()
+    const items = toSend.map((r) => ({
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      comment: r.comment ?? '',
+      branch: r.branch,
+    }))
+    const dir = path.join(root, '..', 'feedback')
+    await fs.mkdir(dir, { recursive: true })
+    const name = sentAt.replace(/[-:.]/g, '')
+    await fs.writeFile(path.join(dir, `${name}.tmp`), JSON.stringify({ sentAt, items }, null, 2))
+    await fs.rename(path.join(dir, `${name}.tmp`), path.join(dir, `${name}.json`))
+    for (const r of toSend) {
+      await save(path.join(root, r.id, 'review.json'), r, { sentAt })
+    }
+    return { ok: true, message: `Odesláno AI: ${toSend.length}.` }
   } catch (err) {
     return { ok: false, error: (err as Error).message }
   }

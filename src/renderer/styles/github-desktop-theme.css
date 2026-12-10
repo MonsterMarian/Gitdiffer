@@ -1738,3 +1738,58 @@ select {
   text-align: center;
   color: var(--text-secondary-color-muted);
 }
+
+.review-send {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-bottom: var(--base-border);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary-color-muted);
+}
+
+.review-send .btn-primary {
+  justify-content: center;
+}
+
+.review-unsent-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.review-comment {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: var(--spacing);
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text-color);
+  background: var(--box-background-color);
+  border: var(--base-border);
+  border-radius: var(--border-radius);
+  resize: vertical;
+}
+
+.review-comment:focus {
+  outline: none;
+  border-color: var(--accent-border);
+}
+
+.review-comment-saved {
+  margin-bottom: 6px;
+  font-style: italic;
+  color: var(--text-secondary-color);
+}
+
+.review-sent-state {
+  margin-bottom: var(--spacing-double);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary-color-muted);
+}

@@ -3,7 +3,8 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { runGit } from '../src/core/gitRunner'
-import { acceptReview, listReviews, readReviewImage, rejectReview } from '../src/core/reviewService'
+import { acceptReview, listReviews, readReviewImage, rejectReview, sendFeedback } from '../src/core/reviewService'
+import { needsSending } from '../src/core/types'
 
 const tempDirs: string[] = []
 afterEach(async () => {
@@ -51,13 +52,17 @@ describe('reviewService', () => {
     const repo = await makeRepoWithReview('20261210-100000')
     expect((await listReviews(repo)).map((r) => r.status)).toEqual(['pending'])
 
-    const res = await acceptReview(repo, '20261210-100000')
+    const res = await acceptReview(repo, '20261210-100000', 'pěkné')
     expect(res).toMatchObject({ ok: true })
     expect(res.message).toMatch(/nemá upstream/)
     expect(await git(repo, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
     expect(await fs.readFile(path.join(repo, 'a.txt'), 'utf8')).toBe('after\n')
     expect(await git(repo, 'branch', '--list', 'review/*')).toBe('')
-    expect((await listReviews(repo))[0].status).toBe('accepted')
+    const [accepted] = await listReviews(repo)
+    expect(accepted).toMatchObject({ status: 'accepted', comment: 'pěkné' })
+    expect(needsSending(accepted)).toBe(true)
+    expect((await sendFeedback(repo)).ok).toBe(true)
+    expect(needsSending((await listReviews(repo))[0])).toBe(false)
     expect((await acceptReview(repo, '20261210-100000')).ok).toBe(false)
   })
 

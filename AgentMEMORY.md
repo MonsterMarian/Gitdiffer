@@ -1,6 +1,6 @@
 # AgentMEMORY — GitDiffer
 
-Aktualizováno: 2026-12-10 12:16
+Aktualizováno: 2026-12-10 12:28
 
 ## Cíl repa
 Desktopový git diff klient (Electron + React) podle UI GitHub Desktopu: Branch Diff, History, přepínání větví,
@@ -23,6 +23,13 @@ přijme nebo odmítne. K tomu Claude Code plugin `gitdiffer` se skillem `/gitdif
   Odmítnout = zpět na base + `branch -D`. Oboje odmítne při necommitnutých změnách.
 - Single instance: druhé spuštění s `--repo` předá repo běžící aplikaci (reload). Aplikace zapisuje `~/.gitdiffer/launch.json`,
   podle kterého ji skript najde (u portable exe přes `PORTABLE_EXECUTABLE_FILE`).
+- Zpětná vazba AI: v aplikaci komentář + Přijmout/Odmítnout/Jen komentář (= UPRAVIT); nic se AI neposílá hned.
+  **Odeslat AI** zapíše jednu dávku `gitdiffer/feedback/<ts>.json` jen s tím, co je posouzené od minula
+  (`decidedAt > sentAt`), uživatel nechtěl prompt po každém komentáři. `review.mjs wait` (AI ho pouští na pozadí)
+  dávku vypíše a přejmenuje na `.delivered`; `revise <id>` = úprava na stejné větvi; `start` vypíše posledních 5
+  komentářů z doručených dávek (paměť preferencí).
+- `finish` končí na base větvi → víc změn může čekat naráz; když změna není vidět, review zůstane `editing`
+  a GitDiffer se neotevře.
 
 - Plugin: `.claude-plugin/marketplace.json` (kořen) → `plugin/` (`.claude-plugin/plugin.json`, `skills/review/SKILL.md`).
   Instalace: `/plugin marketplace add MonsterMarian/Gitdiffer`, `/plugin install gitdiffer@gitdiffer`. Ověřeno `claude plugin validate`
@@ -39,5 +46,6 @@ přijme nebo odmítne. K tomu Claude Code plugin `gitdiffer` se skillem `/gitdif
 - `launch` příkaz běží v cwd testovaného repa: `npx electron` tam selže tiše → používat absolutní cesty; výstup jde do `<phase>.log`.
 
 ## Log
+- 2026-12-10 12:28 — komentáře + Odeslat AI dávkově + čekání AI na pozadí + revise → hotovo, 19 testů zelených.
 - 2026-12-10 12:16 — zabalení pluginu → marketplace + SKILL.md (disable-model-invocation), skill přejmenován na review.
 - 2026-12-10 12:13 — zadání: review před/po v aplikaci + plugin na vyžádání → hotová review část aplikace + skript, testy zelené.
