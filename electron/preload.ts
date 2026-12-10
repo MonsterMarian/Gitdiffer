@@ -12,6 +12,7 @@ import type {
   RepositoryEntry,
   ReviewActionResult,
   ReviewInfo,
+  ShotFeedback,
   SwitchBranchResult,
 } from '../src/core/types'
 
@@ -93,9 +94,12 @@ export interface GitDifferApi {
   notifyReadyForScreenshot: () => Promise<void>
   listReviews: (repoPath: string) => Promise<ReviewInfo[]>
   getReviewImage: (repoPath: string, id: string, file: string) => Promise<string | null>
-  acceptReview: (repoPath: string, id: string, comment: string) => Promise<ReviewActionResult>
-  rejectReview: (repoPath: string, id: string, comment: string) => Promise<ReviewActionResult>
-  commentReview: (repoPath: string, id: string, comment: string) => Promise<ReviewActionResult>
+  saveReviewFeedback: (
+    repoPath: string,
+    id: string,
+    comment: string,
+    feedback: Record<string, ShotFeedback>,
+  ) => Promise<ReviewActionResult>
   sendReviewFeedback: (repoPath: string) => Promise<ReviewActionResult>
   onExternalRepoChange: (cb: () => void) => () => void
   onMenuCommand: (cb: (cmd: MenuCommand) => void) => () => void
@@ -160,9 +164,8 @@ const api: GitDifferApi = {
   notifyReadyForScreenshot: () => ipcRenderer.invoke('app:readyForScreenshot'),
   listReviews: (repoPath) => ipcRenderer.invoke('review:list', repoPath),
   getReviewImage: (repoPath, id, file) => ipcRenderer.invoke('review:image', repoPath, id, file),
-  acceptReview: (repoPath, id, comment) => ipcRenderer.invoke('review:accept', repoPath, id, comment),
-  rejectReview: (repoPath, id, comment) => ipcRenderer.invoke('review:reject', repoPath, id, comment),
-  commentReview: (repoPath, id, comment) => ipcRenderer.invoke('review:comment', repoPath, id, comment),
+  saveReviewFeedback: (repoPath, id, comment, feedback) =>
+    ipcRenderer.invoke('review:save', repoPath, id, comment, feedback),
   sendReviewFeedback: (repoPath) => ipcRenderer.invoke('review:send', repoPath),
   onExternalRepoChange: (cb) => {
     const handler = () => cb()

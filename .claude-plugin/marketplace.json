@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "gitdiffer",
-      "description": "/gitdiffer:review — make a change on its own branch, capture before/after screenshots, review in GitDiffer. Runs only when you type the command.",
+      "description": "/gitdiffer:review — AI changes as before/after screenshots, judged per screenshot in GitDiffer and sent back as one batch. Runs only when you type the command.",
       "source": "./plugin",
       "category": "productivity"
     }

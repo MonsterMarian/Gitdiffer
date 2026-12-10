@@ -198,6 +198,13 @@ export interface ReviewShot {
   note?: string | null
 }
 
+export interface ShotFeedback {
+  verdict: 'accepted' | 'rejected' | null
+  comment: string
+  at?: string
+}
+
+// status: editing = AI works on it, pending = waits for the user, accepted = AI merged it, rejected = AI dropped it.
 export interface ReviewInfo {
   id: string
   title: string
@@ -209,12 +216,14 @@ export interface ReviewInfo {
   createdAt: string
   finishedAt?: string
   shots: ReviewShot[]
+  feedback?: Record<string, ShotFeedback>
   comment?: string
+  commentAt?: string
   decidedAt?: string
   sentAt?: string
 }
 
-// Decided or commented since the last "Odeslat AI".
+// Judged or commented since the last "Odeslat AI".
 export function needsSending(review: ReviewInfo): boolean {
   return Boolean(review.decidedAt) && (review.decidedAt ?? '') > (review.sentAt ?? '')
 }

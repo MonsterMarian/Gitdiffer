@@ -1,13 +1,17 @@
 ---
 name: review
-description: Make the requested change on its own git branch and hand it to the user as before/after screenshots in the GitDiffer app, where they accept or reject it.
+description: Make the requested changes on one review branch and hand them to the user as before/after screenshots in the GitDiffer app; the user judges each screenshot and sends all feedback at once.
 argument-hint: <what to change>
 disable-model-invocation: true
 ---
 
 # GitDiffer review
 
-The user asked for this change, to be reviewed as screenshots: $ARGUMENTS
+The user asked for this, to be reviewed as screenshots: $ARGUMENTS
+
+**One review for the whole request**, even when it has several changes: they often depend on each other, and the
+user judges them together. Give every place where a change shows its own screenshot (one recipe each), so the user
+can accept one and reject another. Git only changes when you run `merge` or `drop` after their feedback.
 
 Talk to the user in their language. Keep it cheap: **never open or read the PNG screenshots yourself**.
 The script checks visibility (pixel diff + `expectText`) and the user looks at the pictures in GitDiffer.
@@ -16,7 +20,7 @@ The script checks visibility (pixel diff + `expectText`) and the user looks at t
 
 ## 1. Start
 
-`R start "<short title of the change>"`. The title becomes the commit message, so follow the project's commit style.
+`R start "<short title of the whole request>"`. The title becomes the commit message, so follow the project's commit style.
 Add `--no-push` when the project's rules (CLAUDE.md, SLAVE.md, AGENTS.md) say not to push.
 
 - "pracovní strom není čistý" → stop and tell the user. Never stash, commit or discard their work yourself.
@@ -26,6 +30,7 @@ Add `--no-push` when the project's rules (CLAUDE.md, SLAVE.md, AGENTS.md) say no
 
 `<git-common-dir>/gitdiffer/recipes.json`. It is not committed and is reused next time, so update an existing
 recipe or add one rather than starting over. Pick the screen where the change is visible **without scrolling**.
+Name each recipe after what the user will judge there (`save-button`, `settings-dark-mode`): GitDiffer shows the name.
 
 ```json
 {
@@ -54,37 +59,38 @@ and `wait` (ms before capture).
   Note that it opens a window on the user's desktop: prefer web or android when the project has them.
 - **command**: anything else; the command must write a PNG to `{out}`.
 
-## 3. Make the change
+## 3. Make the changes
 
-Edit the code as asked. Don't commit, merge or push yourself: `finish` commits on the review branch, and the user's
-**Přijmout** in GitDiffer merges and pushes. One review = one change the user can accept or reject on its own.
+Make all the requested changes. Don't commit, merge or push yourself: `finish` commits on the review branch.
 
 ## 4. Finish
 
-`R finish` (optionally `--shots a,b` to capture only some recipes). It builds and captures *before* on the base
-branch and *after* on the review branch, then switches back to the base branch and opens GitDiffer.
+`R finish --shots a,b,c` with the recipes of this request. It builds and captures *before* on the base branch and
+*after* on the review branch, switches back to the base branch and opens GitDiffer.
 
-- Exit 0: the change waits in GitDiffer. If the user asked for several changes, do the next one now (back to step 1:
-  each change gets its own review, so the user can judge them one by one).
-- Exit 2, `ZMĚNA NENÍ VIDĚT` or `CHYBA: "…" na obrazovce není`: the screenshot misses the change. Fix the recipe
+- Exit 0: go to step 5.
+- Exit 2, `ZMĚNA NENÍ VIDĚT` or `CHYBA: "…" na obrazovce není`: that screenshot misses the change. Fix the recipe
   (another screen, a scroll step such as `shell input swipe 500 1500 500 500`, the right `expectText`) and run
-  `R finish` again. After two failed attempts, tell the user what you tried instead of looping.
+  `R finish --shots <that one>` again. A recipe deleted from recipes.json leaves the review. After two failed
+  attempts, tell the user what you tried instead of looping.
 - Exit 1: read the error. A build failure prints the end of the log; the full logs are next to the review.
 
-## 5. Wait for the user's verdict
+## 5. Wait for the user's feedback
 
-When all changes are waiting, run `R wait` **in the background** (Bash with `run_in_background: true`) and tell the
-user in one or two lines that the changes are in GitDiffer under Review, and that you get their verdict after they press
-**Odeslat AI**. Then end your turn. Waiting costs nothing; you are woken up when they send.
+Run `R wait` **in the background** (Bash with `run_in_background: true`). Tell the user in one or two lines that the
+review is in GitDiffer, and that you continue after they press **Odeslat AI**. Then end your turn: waiting costs nothing.
 
-The output lists only what the user judged since the last send. Act on each line:
+The output lists, per review, the overall comment and only the screenshots judged since the last send:
+`PŘIJATO`, `ODMÍTNUTO` or `BEZ VERDIKTU` (comment only), each maybe with a comment, plus `zatím neohodnoceno`.
+Read it as one piece of feedback: comments on one screenshot can be about another.
 
-- `PŘIJATO`: merged (and pushed) already. Nothing to do; keep any comment in mind as a preference.
-- `ODMÍTNUTO` without a comment: dropped. Nothing to do.
-- `ODMÍTNUTO — "comment"`: dropped. Make a new attempt that follows the comment (steps 1–4, a new review).
-- `UPRAVIT — "comment"`: `R revise <id>`, change the code as the comment says, `R finish`. Same review, new screenshots.
+- **Everything accepted** (no rejected, nothing unjudged, no comment asking for more): `R merge <id>`. It merges into
+  the base branch and pushes unless the review was started with `--no-push`. Tell the user in one line.
+- **Something rejected or commented**: `R revise <id>`, rework exactly those parts as the comments say, keep accepted
+  parts as they are, then `R finish --shots <reworked ones>` (other screenshots keep their verdicts) and `R wait`
+  in the background again.
+- **Some screenshots unjudged** and nothing to rework: just `R wait` again; the user will judge them later.
+- **The user wants the whole thing gone** (all rejected, or the comment says so): `R drop <id>`.
 
-If anything still waits for a decision or you made new attempts, run `R wait` in the background again. Stop when nothing
-waits and nothing was sent back for rework. Never merge, push or delete review branches yourself; GitDiffer does that.
-
-`start` also prints the user's last comments from earlier reviews: follow them in the new change.
+Never merge or push before everything is accepted, and never touch the review branch outside these commands.
+`start` also prints the user's latest comments from earlier reviews: follow them.

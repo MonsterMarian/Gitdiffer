@@ -3,8 +3,10 @@
 // Usage:
 //   node review.mjs start "<title>" [--no-push]
 //   node review.mjs finish [<id>] [--shots a,b] [--no-open]
-//   node review.mjs revise <id>      (user commented "uprav" in GitDiffer)
-//   node review.mjs wait             (blocks until the user presses "Odeslat AI")
+//   node review.mjs wait             (blocks until the user presses "Odeslat AI" in GitDiffer)
+//   node review.mjs revise <id>      (rework rejected / commented screenshots on the same branch)
+//   node review.mjs merge <id>       (everything accepted: merge into base, push if allowed)
+//   node review.mjs drop <id>        (user wants the whole change gone)
 // Data lives in <git-common-dir>/gitdiffer/ (never committed): recipes.json + reviews/<id>/.
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -275,13 +277,15 @@ function pastComments(p) {
     .filter((f) => f.endsWith('.delivered'))
     .sort()
     .reverse()
-    .flatMap((f) => readJson(path.join(dir, f)).items)
-    .filter((i) => i.comment)
-    .slice(0, 5)
-    .map((i) => `  - ${i.title} (${STATUS[i.status]}): "${i.comment}"`)
+    .flatMap((f) => readJson(path.join(dir, f)).reviews)
+    .flatMap((r) => [
+      ...(r.comment ? [`  - ${r.title}: "${r.comment}"`] : []),
+      ...r.items.filter((i) => i.comment).map((i) => `  - ${r.title} / ${i.name} (${VERDICT[i.verdict] ?? 'komentář'}): "${i.comment}"`),
+    ])
+    .slice(0, 8)
 }
 
-const STATUS = { accepted: 'PŘIJATO', rejected: 'ODMÍTNUTO', pending: 'UPRAVIT', editing: 'UPRAVIT' }
+const VERDICT = { accepted: 'PŘIJATO', rejected: 'ODMÍTNUTO' }
 
 function start(cwd, title, flags) {
   if (!title) throw new UserError('chybí název změny: start "<název>"')
@@ -291,7 +295,7 @@ function start(cwd, title, flags) {
   if (!base) throw new UserError('HEAD není na větvi (detached); přepni na větev')
   if (base.startsWith('review/')) throw new UserError(`už jsi na review větvi ${base}; nejdřív finish`)
   const open = listReviews(p).find((r) => r.status === 'editing')
-  if (open) throw new UserError(`review ${open.id} je rozpracovaná (větev ${open.branch}); dokonči ji finish, nebo ji uživatel zahodí v GitDifferu`)
+  if (open) throw new UserError(`review ${open.id} je rozpracovaná (větev ${open.branch}); dokonči ji finish, nebo ji zahoď: drop ${open.id}`)
   if (!fs.existsSync(p.recipes)) {
     throw new UserError(`chybí recepty: ${p.recipes} (formát viz SKILL.md); vytvoř je a spusť start znovu`)
   }
@@ -324,7 +328,7 @@ function revise(cwd, id) {
   assertClean(p.repo)
   git(p.repo, 'switch', '-q', review.branch)
   writeJson(path.join(p.reviews, id, 'review.json'), { ...review, status: 'editing' })
-  return `jsi na ${review.branch}. Komentář uživatele: "${review.comment ?? ''}". Uprav kód, pak: finish`
+  return `jsi na ${review.branch}. Přepracuj odmítnuté a okomentované věci, přijaté nech být, pak: finish --shots <přepracované>`
 }
 
 function finish(cwd, flags, id) {
@@ -340,7 +344,8 @@ function finish(cwd, flags, id) {
   }
   const dir = path.join(p.reviews, review.id)
   const recipes = readJson(p.recipes)
-  const names = flags.shots ? flags.shots.split(',') : Object.keys(recipes)
+  const own = review.shots.map((s) => s.name).filter((n) => recipes[n])
+  const names = flags.shots ? flags.shots.split(',') : own.length ? own : Object.keys(recipes)
   const missing = names.filter((n) => !recipes[n])
   if (missing.length || !names.length) throw new UserError(`neznámé recepty: ${missing.join(', ') || '(žádné)'}`)
 
@@ -370,23 +375,28 @@ function finish(cwd, flags, id) {
   }
 
   let problems = 0
-  const shots = names.map((name) => {
+  const fresh = names.map((name) => {
     const before = `${name}.before.png`
     const after = `${name}.after.png`
     const diff = diffImages(decodePng(fs.readFileSync(path.join(dir, before))), decodePng(fs.readFileSync(path.join(dir, after))))
     if (!diff.box || notes[name]?.startsWith('CHYBA')) problems++
     return { name, before, after, ...diff, note: notes[name] }
   })
-  // A shot that misses the change keeps the review "editing" (hidden from accept) until the recipe is fixed.
-  const { comment, decidedAt, sentAt, ...rest } = review
+  // Re-shot items lose their old verdict; untouched items (e.g. already accepted) keep theirs.
+  // A shot whose recipe was deleted from recipes.json is dropped from the review.
+  const shots = [...review.shots.filter((s) => !names.includes(s.name) && recipes[s.name]), ...fresh]
+  const feedback = Object.fromEntries(Object.entries(review.feedback ?? {}).filter(([n]) => !names.includes(n)))
+  // A shot that misses the change keeps the review "editing" (not judgeable) until the recipe is fixed.
+  const { comment, commentAt, decidedAt, ...rest } = review
   writeJson(path.join(dir, 'review.json'), {
     ...rest,
     shots,
+    feedback,
     status: problems ? 'editing' : 'pending',
     finishedAt: new Date().toISOString(),
   })
 
-  const lines = shots.map((s) => {
+  const lines = fresh.map((s) => {
     const where = s.box ? `změněno ${s.changedPercent} % (x=${s.box.x} y=${s.box.y} w=${s.box.w} h=${s.box.h})` : 'ZMĚNA NENÍ VIDĚT'
     return `  ${s.name}: ${where}${s.note ? `; ${s.note}` : ''}`
   })
@@ -402,21 +412,66 @@ function waitForFeedback(cwd, flags) {
   for (;;) {
     const batches = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort() : []
     if (batches.length) {
-      const items = []
+      const lines = ['Zpětná vazba z GitDifferu:']
       for (const f of batches) {
-        items.push(...readJson(path.join(dir, f)).items)
+        for (const r of readJson(path.join(dir, f)).reviews) {
+          lines.push(`review ${r.id} "${r.title}":`)
+          if (r.comment) lines.push(`  komentář k celku: "${r.comment}"`)
+          for (const i of r.items) {
+            lines.push(`  ${i.name}: ${VERDICT[i.verdict] ?? 'BEZ VERDIKTU'}${i.comment ? ` — "${i.comment}"` : ''}`)
+          }
+          if (r.unjudged.length) lines.push(`  zatím neohodnoceno: ${r.unjudged.join(', ')}`)
+        }
         fs.renameSync(path.join(dir, f), path.join(dir, f.replace(/\.json$/, '.delivered')))
       }
-      const waiting = listReviews(p).filter((r) => r.status === 'pending' && !r.decidedAt).length
-      return [
-        `Zpětná vazba z GitDifferu (${items.length}):`,
-        ...items.map((i) => `  - ${i.id} "${i.title}": ${STATUS[i.status]}${i.comment ? ` — "${i.comment}"` : ''}`),
-        `Ještě čeká na rozhodnutí uživatele: ${waiting}`,
-      ].join('\n')
+      return lines.join('\n')
     }
     if (Date.now() > deadline) return 'uživatel nic neodeslal (timeout)'
     sleep(2000)
   }
+}
+
+// All screenshots accepted: merge into the base branch (+ push when allowed), delete the review branch.
+function merge(cwd, id) {
+  const p = paths(cwd)
+  const review = listReviews(p).find((r) => r.id === id)
+  if (!review || review.status !== 'pending') throw new UserError(`review ${id} nečeká na sloučení`)
+  assertClean(p.repo)
+  git(p.repo, 'switch', '-q', review.baseBranch)
+  const ff = spawnSync('git', ['merge', '--ff-only', review.branch], { cwd: p.repo, encoding: 'utf8' })
+  if (ff.status !== 0) {
+    const m = spawnSync('git', ['merge', '--no-edit', review.branch], { cwd: p.repo, encoding: 'utf8' })
+    if (m.status !== 0) {
+      spawnSync('git', ['merge', '--abort'], { cwd: p.repo })
+      throw new UserError(`sloučení do ${review.baseBranch} má konflikt, nic jsem nezměnil`)
+    }
+  }
+  git(p.repo, 'branch', '-q', '-d', review.branch)
+  let pushed = 'bez pushe (--no-push)'
+  if (review.push) {
+    const upstream = spawnSync('git', ['rev-parse', '--abbrev-ref', '@{u}'], { cwd: p.repo, encoding: 'utf8' })
+    if (upstream.status !== 0) pushed = 'větev nemá upstream, nepushnuto'
+    else {
+      const r = spawnSync('git', ['push'], { cwd: p.repo, encoding: 'utf8' })
+      pushed = r.status === 0 ? 'pushnuto' : `push selhal: ${r.stderr.trim()}`
+    }
+  }
+  writeJson(path.join(p.reviews, id, 'review.json'), { ...review, status: 'accepted' })
+  return `review ${id} sloučena do ${review.baseBranch}, ${pushed}`
+}
+
+// The user wants the whole change gone: delete the review branch, nothing reaches the base branch.
+function drop(cwd, id) {
+  const p = paths(cwd)
+  const review = listReviews(p).find((r) => r.id === id)
+  if (!review || !['pending', 'editing'].includes(review.status)) throw new UserError(`review ${id} už je vyřízená`)
+  if (git(p.repo, 'rev-parse', '--abbrev-ref', 'HEAD') === review.branch) {
+    assertClean(p.repo)
+    git(p.repo, 'switch', '-q', review.baseBranch)
+  }
+  spawnSync('git', ['branch', '-D', review.branch], { cwd: p.repo })
+  writeJson(path.join(p.reviews, id, 'review.json'), { ...review, status: 'rejected' })
+  return `review ${id} zahozena`
 }
 
 function main() {
@@ -425,6 +480,8 @@ function main() {
   try {
     if (cmd === 'start') console.log(start(process.cwd(), rest.join(' '), flags))
     else if (cmd === 'revise') console.log(revise(process.cwd(), rest[0]))
+    else if (cmd === 'merge') console.log(merge(process.cwd(), rest[0]))
+    else if (cmd === 'drop') console.log(drop(process.cwd(), rest[0]))
     else if (cmd === 'wait') console.log(waitForFeedback(process.cwd(), flags))
     else if (cmd === 'finish') {
       const { text, problems } = finish(process.cwd(), flags, rest[0])
@@ -434,7 +491,7 @@ function main() {
         process.exitCode = 2
       }
     } else {
-      console.log('použití: review.mjs start "<název>" [--no-push] | finish [<id>] [--shots a,b] [--no-open] | revise <id> | wait [--timeout s]')
+      console.log('použití: review.mjs start "<název>" [--no-push] | finish [<id>] [--shots a,b] [--no-open] | wait [--timeout s] | revise <id> | merge <id> | drop <id>')
       process.exitCode = 1
     }
   } catch (err) {

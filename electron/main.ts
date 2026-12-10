@@ -24,11 +24,9 @@ import {
   switchBranch,
 } from '../src/core/gitService'
 import {
-  acceptReview,
-  commentReview,
   listReviews,
   readReviewImage,
-  rejectReview,
+  saveReviewFeedback,
   sendFeedback,
 } from '../src/core/reviewService'
 import {
@@ -36,6 +34,7 @@ import {
   BranchDiffMode,
   FileChangeStatus,
   RepositoryEntry,
+  ShotFeedback,
 } from '../src/core/types'
 import { AppStore } from './store'
 import type { MenuCommand } from './preload'
@@ -527,14 +526,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('review:image', async (_event, repoPath: string, id: string, file: string) =>
     readReviewImage(repoPath, id, file),
   )
-  ipcMain.handle('review:accept', async (_event, repoPath: string, id: string, comment: string) =>
-    acceptReview(repoPath, id, comment),
-  )
-  ipcMain.handle('review:reject', async (_event, repoPath: string, id: string, comment: string) =>
-    rejectReview(repoPath, id, comment),
-  )
-  ipcMain.handle('review:comment', async (_event, repoPath: string, id: string, comment: string) =>
-    commentReview(repoPath, id, comment),
+  ipcMain.handle(
+    'review:save',
+    async (_event, repoPath: string, id: string, comment: string, feedback: Record<string, ShotFeedback>) =>
+      saveReviewFeedback(repoPath, id, comment, feedback),
   )
   ipcMain.handle('review:send', async (_event, repoPath: string) => sendFeedback(repoPath))
 

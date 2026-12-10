@@ -10,6 +10,7 @@ import {
   RepoState,
   RepositoryEntry,
   ReviewInfo,
+  ShotFeedback,
 } from '../core/types'
 import { buildProviderUrls } from '../core/providerUrls'
 import { Toolbar } from './components/Toolbar'
@@ -536,30 +537,35 @@ export const App: React.FC = () => {
     [activeRepo],
   )
 
-  const handleReviewAction = useCallback(
-    async (review: ReviewInfo | null, action: 'accept' | 'reject' | 'comment' | 'send', comment = '') => {
+  // Verdicts are only stored; nothing reaches the AI until the user presses "Odeslat AI".
+  const handleSaveReview = useCallback(
+    async (review: ReviewInfo, comment: string, feedback: Record<string, ShotFeedback>) => {
+      if (!activeRepo) return
+      const res = await window.gitDiffer.saveReviewFeedback(activeRepo.path, review.id, comment, feedback)
+      if (!res.ok) setBanner({ kind: 'error', text: res.error ?? 'Uložení hodnocení selhalo.' })
+      setReviews(await window.gitDiffer.listReviews(activeRepo.path))
+    },
+    [activeRepo],
+  )
+
+  const handleSendReview = useCallback(
+    async (review: ReviewInfo, comment: string, feedback: Record<string, ShotFeedback>) => {
       if (!activeRepo) return
       setIsReviewBusy(true)
       try {
-        const res =
-          action === 'accept'
-            ? await window.gitDiffer.acceptReview(activeRepo.path, review!.id, comment)
-            : action === 'reject'
-              ? await window.gitDiffer.rejectReview(activeRepo.path, review!.id, comment)
-              : action === 'comment'
-                ? await window.gitDiffer.commentReview(activeRepo.path, review!.id, comment)
-                : await window.gitDiffer.sendReviewFeedback(activeRepo.path)
+        await handleSaveReview(review, comment, feedback)
+        const res = await window.gitDiffer.sendReviewFeedback(activeRepo.path)
         setBanner(
           res.ok
-            ? { kind: 'info', text: review ? `${review.title}: ${res.message}` : res.message ?? '' }
-            : { kind: 'error', text: res.error ?? 'Akce selhala.' },
+            ? { kind: 'info', text: res.message ?? '' }
+            : { kind: 'error', text: res.error ?? 'Odeslání selhalo.' },
         )
-        await loadRepoData(activeRepo, { preserveRefs: true })
+        setReviews(await window.gitDiffer.listReviews(activeRepo.path))
       } finally {
         setIsReviewBusy(false)
       }
     },
-    [activeRepo, loadRepoData],
+    [activeRepo, handleSaveReview],
   )
 
   const handleRefresh = useCallback(async () => {
@@ -796,9 +802,7 @@ export const App: React.FC = () => {
               <ReviewSidebar
                 reviews={reviews}
                 selectedId={selectedReviewId}
-                busy={isReviewBusy}
                 onSelect={setSelectedReviewId}
-                onSend={() => void handleReviewAction(null, 'send')}
               />
             ) : (
               <HistorySidebar
@@ -838,9 +842,8 @@ export const App: React.FC = () => {
               repoPath={repoState.repoPath}
               review={reviews.find((r) => r.id === selectedReviewId) ?? null}
               busy={isReviewBusy}
-              onAccept={(r, c) => void handleReviewAction(r, 'accept', c)}
-              onReject={(r, c) => void handleReviewAction(r, 'reject', c)}
-              onComment={(r, c) => void handleReviewAction(r, 'comment', c)}
+              onSave={(r, c, f) => void handleSaveReview(r, c, f)}
+              onSend={(r, c, f) => void handleSendReview(r, c, f)}
               onShowCode={(r) => {
                 setBaseRef(r.baseBranch)
                 setCompareRef(r.branch)

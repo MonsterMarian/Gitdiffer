@@ -1662,11 +1662,6 @@ select {
   flex-shrink: 0;
 }
 
-.review-reject:hover:not(:disabled) {
-  color: var(--color-deleted);
-  border-color: var(--color-deleted);
-}
-
 .review-shot {
   margin-bottom: 28px;
 }
@@ -1739,20 +1734,6 @@ select {
   color: var(--text-secondary-color-muted);
 }
 
-.review-send {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 10px 12px;
-  border-bottom: var(--base-border);
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary-color-muted);
-}
-
-.review-send .btn-primary {
-  justify-content: center;
-}
-
 .review-unsent-dot {
   display: inline-block;
   width: 7px;
@@ -1792,4 +1773,37 @@ select {
   margin-bottom: var(--spacing-double);
   font-size: var(--font-size-sm);
   color: var(--text-secondary-color-muted);
+}
+
+.review-verdict {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.review-verdict-accept.active {
+  color: var(--color-new);
+  border-color: var(--color-new);
+}
+
+.review-verdict-reject.active {
+  color: var(--color-deleted);
+  border-color: var(--color-deleted);
+}
+
+.review-shot-comment {
+  margin-bottom: 8px;
+}
+
+.review-shot {
+  padding-left: 12px;
+  border-left: 3px solid transparent;
+}
+
+.review-shot-accepted {
+  border-left-color: var(--color-new);
+}
+
+.review-shot-rejected {
+  border-left-color: var(--color-deleted);
 }
