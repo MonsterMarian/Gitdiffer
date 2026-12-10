@@ -10,6 +10,7 @@ import {
 import crypto from 'node:crypto'
 import fs, { FSWatcher } from 'node:fs'
 import fsPromises from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { getRepoTopLevel, isGitRepository, resolveGitDirs } from '../src/core/gitRunner'
 import {
@@ -22,6 +23,7 @@ import {
   getRepoState,
   switchBranch,
 } from '../src/core/gitService'
+import { acceptReview, listReviews, readReviewImage, rejectReview } from '../src/core/reviewService'
 import {
   AppPreferences,
   BranchDiffMode,
@@ -37,6 +39,23 @@ let activeWatchers: FSWatcher[] = []
 let watchDebounceTimer: NodeJS.Timeout | null = null
 let screenshotFailsafeTimer: NodeJS.Timeout | null = null
 let screenshotTaken = false
+// Repo passed by the review plugin (`GitDiffer --repo <path>`); bootstrap opens it on the Review tab.
+let launchRepo: string | null = repoFromArgv(process.argv)
+
+function repoFromArgv(argv: string[]): string | null {
+  const i = argv.indexOf('--repo')
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : null
+}
+
+// Lets the review plugin find and start this app (portable exe runs from a temp copy, so use its real path).
+function writeLaunchFile(): void {
+  const command = app.isPackaged
+    ? [process.env.PORTABLE_EXECUTABLE_FILE || process.execPath]
+    : [process.execPath, app.getAppPath()]
+  const dir = path.join(os.homedir(), '.gitdiffer')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'launch.json'), JSON.stringify({ command }, null, 2))
+}
 
 function makeRepoId(repoPath: string): string {
   return crypto
@@ -78,6 +97,11 @@ function buildAppMenu(): void {
           label: 'History (Commits)',
           accelerator: 'CmdOrCtrl+2',
           click: () => sendMenuCommand({ type: 'switch-tab', tab: 'history' }),
+        },
+        {
+          label: 'Review (AI změny)',
+          accelerator: 'CmdOrCtrl+3',
+          click: () => sendMenuCommand({ type: 'switch-tab', tab: 'review' }),
         },
         { type: 'separator' },
         {
@@ -150,6 +174,7 @@ async function watchRepository(repoPath: string): Promise<void> {
       dirs.gitDir,
       path.join(dirs.gitCommonDir, 'refs'),
       path.join(dirs.gitCommonDir, 'logs', 'refs', 'remotes'),
+      path.join(dirs.gitCommonDir, 'gitdiffer'),
     ]
 
     const triggerRefresh = (_eventType: string, filename: string | null) => {
@@ -245,9 +270,9 @@ async function captureVerificationScreenshot(): Promise<void> {
 
 function registerIpcHandlers(): void {
   ipcMain.handle('app:bootstrap', async () => {
-    const initialRepoEnv = process.env.GITDIFFER_INITIAL_REPO
-    if (initialRepoEnv) {
-      await addRepoFromPath(initialRepoEnv)
+    const initialRepo = launchRepo ?? process.env.GITDIFFER_INITIAL_REPO
+    if (initialRepo) {
+      await addRepoFromPath(initialRepo)
     }
 
     const activeRepo = store.getActiveRepo()
@@ -256,8 +281,12 @@ function registerIpcHandlers(): void {
     }
 
     const initialTabEnv = process.env.GITDIFFER_INITIAL_TAB
-    const initialTab: 'branch-diff' | 'history' =
-      initialTabEnv === 'history' ? 'history' : 'branch-diff'
+    const initialTab: 'branch-diff' | 'history' | 'review' = launchRepo
+      ? 'review'
+      : initialTabEnv === 'history'
+        ? 'history'
+        : 'branch-diff'
+    launchRepo = null
 
     return {
       repositories: store.getRepositories(),
@@ -487,6 +516,17 @@ function registerIpcHandlers(): void {
     clipboard.writeText(text)
   })
 
+  ipcMain.handle('review:list', async (_event, repoPath: string) => listReviews(repoPath))
+  ipcMain.handle('review:image', async (_event, repoPath: string, id: string, file: string) =>
+    readReviewImage(repoPath, id, file),
+  )
+  ipcMain.handle('review:accept', async (_event, repoPath: string, id: string) =>
+    acceptReview(repoPath, id),
+  )
+  ipcMain.handle('review:reject', async (_event, repoPath: string, id: string) =>
+    rejectReview(repoPath, id),
+  )
+
   ipcMain.handle('app:readyForScreenshot', async () => {
     await captureVerificationScreenshot()
   })
@@ -512,8 +552,9 @@ function createMainWindow(): void {
     },
   })
 
+  // Verification screenshots render off-screen so they never pop up over the user's work.
   mainWindow.once('ready-to-show', () => {
-    mainWindow?.show()
+    if (!isScreenshotMode) mainWindow?.show()
   })
 
   mainWindow.on('closed', () => {
@@ -536,8 +577,29 @@ function createMainWindow(): void {
   }
 }
 
+// Screenshot-verification runs must not hand over to an already open window.
+const isPrimaryInstance =
+  Boolean(process.env.GITDIFFER_SCREENSHOT_PATH) || app.requestSingleInstanceLock()
+if (!isPrimaryInstance) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    launchRepo = repoFromArgv(argv)
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (launchRepo) mainWindow.webContents.reload()
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+}
+
 app.whenReady().then(() => {
+  if (!isPrimaryInstance) return
   store = new AppStore()
+  try {
+    writeLaunchFile()
+  } catch (err) {
+    console.error('Failed to write launch file:', err)
+  }
   buildAppMenu()
   registerIpcHandlers()
   createMainWindow()

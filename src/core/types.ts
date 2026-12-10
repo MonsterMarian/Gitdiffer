@@ -186,3 +186,33 @@ export interface ProviderWebUrls {
   commitUrl: (sha: string) => string
   compareUrl: (base: string, head: string) => string
 }
+
+export interface ReviewShot {
+  name: string
+  before: string
+  after: string
+  changedPercent: number
+  box: { x: number; y: number; w: number; h: number } | null
+  width: number
+  height: number
+  note?: string | null
+}
+
+export interface ReviewInfo {
+  id: string
+  title: string
+  status: 'editing' | 'pending' | 'accepted' | 'rejected'
+  baseBranch: string
+  baseSha: string
+  branch: string
+  push: boolean
+  createdAt: string
+  finishedAt?: string
+  shots: ReviewShot[]
+}
+
+export interface ReviewActionResult {
+  ok: boolean
+  message?: string
+  error?: string
+}

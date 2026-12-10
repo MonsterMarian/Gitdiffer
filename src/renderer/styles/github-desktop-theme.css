@@ -746,7 +746,8 @@ select {
   font-weight: var(--font-weight-semibold);
   font-size: var(--font-size);
   cursor: pointer;
-  padding: 0 8px;
+  padding: 0 4px;
+  white-space: nowrap;
   transition: color 0.14s, background-color 0.14s;
 }
 
@@ -1546,4 +1547,194 @@ select {
 .empty-drop-card.drag-over {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* ---------- Review: AI změny se screenshoty před / po ---------- */
+.review-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.review-list-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 9px 12px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: var(--base-border);
+  cursor: pointer;
+}
+
+.review-list-row:hover {
+  background: var(--box-hover-background-color);
+}
+
+.review-list-row.selected {
+  background: var(--box-selected-active-background-color);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.review-list-title {
+  font-weight: var(--font-weight-semibold);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-list-meta {
+  grid-column: 1 / -1;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary-color-muted);
+}
+
+.review-status {
+  font-size: var(--font-size-sm);
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--box-border-color);
+  color: var(--text-secondary-color);
+  white-space: nowrap;
+}
+
+.review-status-pending {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.review-status-accepted {
+  color: var(--color-new);
+}
+
+.review-status-rejected {
+  color: var(--color-deleted);
+}
+
+.review-empty {
+  padding: var(--spacing-double);
+  color: var(--text-secondary-color);
+  line-height: 1.5;
+}
+
+.review-pane {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--spacing-double);
+}
+
+.review-pane-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary-color-muted);
+}
+
+.review-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--spacing);
+  margin-bottom: var(--spacing-double);
+}
+
+.review-title {
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
+
+.review-subtitle {
+  margin-top: 3px;
+  font-family: var(--font-family-monospace);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary-color);
+}
+
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.review-reject:hover:not(:disabled) {
+  color: var(--color-deleted);
+  border-color: var(--color-deleted);
+}
+
+.review-shot {
+  margin-bottom: 28px;
+}
+
+.review-shot-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  margin-bottom: 8px;
+  color: var(--text-secondary-color);
+}
+
+.review-shot-head strong {
+  color: var(--text-color);
+}
+
+.review-warning {
+  color: var(--color-deleted);
+  font-weight: var(--font-weight-semibold);
+}
+
+.review-shot-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--spacing-double);
+  align-items: start;
+}
+
+.review-shot-figure {
+  margin: 0;
+  min-width: 0;
+}
+
+.review-shot-figure figcaption {
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary-color-muted);
+  margin-bottom: 6px;
+}
+
+/* Frame shrinks to the image so the change box (in % of the frame) lands on the right pixels. */
+.review-shot-frame {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  border: var(--base-border);
+  border-radius: var(--border-radius);
+  overflow: hidden;
+  background: var(--box-background-color);
+}
+
+.review-shot-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+}
+
+.review-shot-box {
+  position: absolute;
+  border: 2px solid var(--accent);
+  outline: 1px solid rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.review-shot-missing {
+  padding: 40px;
+  text-align: center;
+  color: var(--text-secondary-color-muted);
 }

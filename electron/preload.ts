@@ -10,12 +10,14 @@ import type {
   ParsedFileDiff,
   RepoState,
   RepositoryEntry,
+  ReviewActionResult,
+  ReviewInfo,
   SwitchBranchResult,
 } from '../src/core/types'
 
 export type MenuCommand =
   | { type: 'add-repo' }
-  | { type: 'switch-tab'; tab: 'branch-diff' | 'history' }
+  | { type: 'switch-tab'; tab: 'branch-diff' | 'history' | 'review' }
   | { type: 'toggle-diff-mode' }
   | { type: 'toggle-whitespace' }
   | { type: 'toggle-theme' }
@@ -27,7 +29,7 @@ export interface InitialAppBootstrap {
   repositories: RepositoryEntry[]
   activeRepoId: string | null
   preferences: AppPreferences
-  initialTab: 'branch-diff' | 'history'
+  initialTab: 'branch-diff' | 'history' | 'review'
   screenshotMode: boolean
 }
 
@@ -89,6 +91,10 @@ export interface GitDifferApi {
   openExternalUrl: (url: string) => Promise<boolean>
   copyText: (text: string) => Promise<void>
   notifyReadyForScreenshot: () => Promise<void>
+  listReviews: (repoPath: string) => Promise<ReviewInfo[]>
+  getReviewImage: (repoPath: string, id: string, file: string) => Promise<string | null>
+  acceptReview: (repoPath: string, id: string) => Promise<ReviewActionResult>
+  rejectReview: (repoPath: string, id: string) => Promise<ReviewActionResult>
   onExternalRepoChange: (cb: () => void) => () => void
   onMenuCommand: (cb: (cmd: MenuCommand) => void) => () => void
 }
@@ -150,6 +156,10 @@ const api: GitDifferApi = {
   openExternalUrl: (url) => ipcRenderer.invoke('shell:openExternal', url),
   copyText: (text) => ipcRenderer.invoke('clipboard:writeText', text),
   notifyReadyForScreenshot: () => ipcRenderer.invoke('app:readyForScreenshot'),
+  listReviews: (repoPath) => ipcRenderer.invoke('review:list', repoPath),
+  getReviewImage: (repoPath, id, file) => ipcRenderer.invoke('review:image', repoPath, id, file),
+  acceptReview: (repoPath, id) => ipcRenderer.invoke('review:accept', repoPath, id),
+  rejectReview: (repoPath, id) => ipcRenderer.invoke('review:reject', repoPath, id),
   onExternalRepoChange: (cb) => {
     const handler = () => cb()
     ipcRenderer.on('repo:external-change', handler)

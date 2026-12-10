@@ -9,6 +9,7 @@ import {
   ParsedFileDiff,
   RepoState,
   RepositoryEntry,
+  ReviewInfo,
 } from '../core/types'
 import { buildProviderUrls } from '../core/providerUrls'
 import { Toolbar } from './components/Toolbar'
@@ -17,8 +18,9 @@ import { HistorySidebar } from './components/HistorySidebar'
 import { CommitFilesPane } from './components/CommitFilesPane'
 import { DiffViewer } from './components/DiffViewer'
 import { EmptyState } from './components/EmptyState'
+import { ReviewPane, ReviewSidebar } from './components/ReviewPanel'
 
-type ActiveTab = 'branch-diff' | 'history'
+type ActiveTab = 'branch-diff' | 'history' | 'review'
 
 export const App: React.FC = () => {
   const [repositories, setRepositories] = useState<RepositoryEntry[]>([])
@@ -54,6 +56,11 @@ export const App: React.FC = () => {
   const [commitFiles, setCommitFiles] = useState<ChangedFile[]>([])
   const [isLoadingCommitFiles, setIsLoadingCommitFiles] = useState(false)
   const [selectedCommitFile, setSelectedCommitFile] = useState<ChangedFile | null>(null)
+
+  // Review state (AI changes with before/after screenshots)
+  const [reviews, setReviews] = useState<ReviewInfo[]>([])
+  const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null)
+  const [isReviewBusy, setIsReviewBusy] = useState(false)
 
   // Active diff state
   const [parsedDiff, setParsedDiff] = useState<ParsedFileDiff | null>(null)
@@ -252,6 +259,28 @@ export const App: React.FC = () => {
       clearTimeout(timer)
     }
   }, [repoState, commitSearch])
+
+  // Reload reviews on every repo refresh (the .git watcher also covers .git/gitdiffer)
+  useEffect(() => {
+    if (!repoState) {
+      setReviews([])
+      return
+    }
+    let cancelled = false
+    ;(async () => {
+      const list = await window.gitDiffer.listReviews(repoState.repoPath)
+      if (cancelled) return
+      setReviews(list)
+      setSelectedReviewId((prev) =>
+        prev && list.some((r) => r.id === prev)
+          ? prev
+          : (list.find((r) => r.status === 'pending' || r.status === 'editing') ?? list[0])?.id ?? null,
+      )
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [repoState])
 
   // Load Commit Files when selectedShas change
   useEffect(() => {
@@ -507,6 +536,28 @@ export const App: React.FC = () => {
     [activeRepo],
   )
 
+  const handleReviewAction = useCallback(
+    async (review: ReviewInfo, action: 'accept' | 'reject') => {
+      if (!activeRepo) return
+      setIsReviewBusy(true)
+      try {
+        const res =
+          action === 'accept'
+            ? await window.gitDiffer.acceptReview(activeRepo.path, review.id)
+            : await window.gitDiffer.rejectReview(activeRepo.path, review.id)
+        setBanner(
+          res.ok
+            ? { kind: 'info', text: `${review.title}: ${res.message}` }
+            : { kind: 'error', text: res.error ?? 'Akce selhala.' },
+        )
+        await loadRepoData(activeRepo, { preserveRefs: true })
+      } finally {
+        setIsReviewBusy(false)
+      }
+    },
+    [activeRepo, loadRepoData],
+  )
+
   const handleRefresh = useCallback(async () => {
     if (!activeRepo) return
     await loadRepoData(activeRepo, { preserveRefs: true })
@@ -696,6 +747,16 @@ export const App: React.FC = () => {
               >
                 History
               </button>
+              <button
+                type="button"
+                className={`sidebar-tab-btn ${activeTab === 'review' ? 'active' : ''}`}
+                onClick={() => setActiveTab('review')}
+              >
+                Review
+                <span className="tab-count-badge">
+                  {reviews.filter((r) => r.status === 'pending').length}
+                </span>
+              </button>
             </div>
 
             {activeTab === 'branch-diff' ? (
@@ -726,6 +787,12 @@ export const App: React.FC = () => {
                 onOpenExternalUrl={(url) =>
                   void window.gitDiffer.openExternalUrl(url)
                 }
+              />
+            ) : activeTab === 'review' ? (
+              <ReviewSidebar
+                reviews={reviews}
+                selectedId={selectedReviewId}
+                onSelect={setSelectedReviewId}
               />
             ) : (
               <HistorySidebar
@@ -759,7 +826,21 @@ export const App: React.FC = () => {
             />
           )}
 
-          {/* Pravý Diff Viewer panel */}
+          {/* Pravý panel: review screenshoty, jinak Diff Viewer */}
+          {activeTab === 'review' ? (
+            <ReviewPane
+              repoPath={repoState.repoPath}
+              review={reviews.find((r) => r.id === selectedReviewId) ?? null}
+              busy={isReviewBusy}
+              onAccept={(r) => void handleReviewAction(r, 'accept')}
+              onReject={(r) => void handleReviewAction(r, 'reject')}
+              onShowCode={(r) => {
+                setBaseRef(r.baseBranch)
+                setCompareRef(r.branch)
+                setActiveTab('branch-diff')
+              }}
+            />
+          ) : (
           <DiffViewer
             selectedFile={
               activeTab === 'branch-diff' ? selectedBranchFile : selectedCommitFile
@@ -774,6 +855,7 @@ export const App: React.FC = () => {
             }
             onCopyPath={(filePath) => void window.gitDiffer.copyText(filePath)}
           />
+          )}
         </div>
       )}
     </div>
